@@ -15,8 +15,8 @@ struct Account: Codable, Identifiable, Equatable {
     var outboundProxy = ""            // optional, e.g. sip:proxy.example.com;lr
     var expires = 3600
     var enabled = true                // the "Connected" switch
-    var media = Media.srtpSDES
-    var mediaMandatory = true         // refuse unencrypted calls (the form PBXes that require SRTP expect)
+    var media = Media.none            // a new account starts with no encryption, not mandatory: pick one in the account's settings
+    var mediaMandatory = false        // refuse unencrypted calls
     var username = ""
     var authUser = ""                 // blank = same as username
     var contactsURL = ""              // where its contacts were last imported from (manual re-import only)

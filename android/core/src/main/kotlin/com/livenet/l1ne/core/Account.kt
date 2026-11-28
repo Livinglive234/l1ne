@@ -19,8 +19,8 @@ data class Account(
     val outboundProxy: String = "",
     val expires: Int = 3600,
     val enabled: Boolean = true,
-    val media: Media = Media.SRTP_SDES,
-    val mediaMandatory: Boolean = true,
+    val media: Media = Media.NONE,          // a new account starts with no encryption, not mandatory: pick one in the account's settings
+    val mediaMandatory: Boolean = false,
     /** ZRTP only: let the other side switch a call to unencrypted (GoClear). Off unless asked for; never with required encryption. */
     val zrtpAllowClear: Boolean = false,
     val username: String = "",
