@@ -128,6 +128,13 @@ data class Account(
         return a
     }
 
+    /** The server as a SIP URI. The port is left out when it is the transport's usual one and the server is a name, so DNS SRV records (_sips._tcp, _sip._udp…) are looked up first,
+     *  with the usual port as the fallback; an address, or an unusual port, is used as typed. */
+    val serverURI: String get() {
+        val isName = domain.any { it.isLetter() } && ':' !in domain
+        return "sip:${if (isName && port == defaultPort(transport)) domain else "$domain:$port"};transport=${transport.wire}"
+    }
+
     /** Switching transport moves the port with it, unless you set a custom one. */
     fun withTransport(t: Transport) = copy(transport = t, port = if (port == 5060 || port == 5061 || port <= 0) defaultPort(t) else port)
 }

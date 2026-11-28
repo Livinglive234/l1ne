@@ -24,7 +24,7 @@ final class WireTests: XCTestCase {
         for a in accounts.accounts { engine.unregister(a.id); accounts.remove(a.id) }          // a clean slate
         try waitFor("no calls left over") { engine.calls.isEmpty }
         _ = http("/clear")
-        settings.codecsOff = []; engine.applyCodecs()
+        settings.codecsOff = []; settings.codecOrder = []; engine.applyCodecs()          // the default codec order, whatever an earlier run saved
         earlyMediaBefore = settings.acceptEarlyMedia; settings.acceptEarlyMedia = true                  // no local ringback tone: this computer's simulator has no audio device and each attempt to play one stalls the app for ~15 s
     }
 
@@ -426,6 +426,39 @@ final class WireTests: XCTestCase {
         try waitFor("ZRTP to be given up", seconds: 25) { engine.calls.first.flatMap { engine.zrtp[$0.id]?.state } == 2 }
         XCTAssertEqual(engine.calls.count, 1, "the call goes on")
         try waitFor("the call to be shown as not encrypted") { engine.calls.first.flatMap { engine.encryption[$0.id] } == SIPEngine.CallSecurity.none }
+    }
+    // SRV records: a server named without a port is looked up with SRV first (its answer gives the real host and port), then by its plain address
+    private func withMockDNS(_ body: () throws -> Void) rethrows {
+        _ = http("/dns?ip=\(host)"); engine.dnsOverride = "\(host):5354"; engine.applyDNS()
+        defer { engine.dnsOverride = nil; engine.applyDNS() }
+        try body()
+    }
+    func testAServerNameWithTheUsualPortIsFoundThroughItsSrvRecord() throws {
+        try withMockDNS {
+            let a = account("7100") { $0.domain = "mock-srv.test"; $0.changeTransport(to: .tcp) }
+            XCTAssertEqual(a.serverURI, "sip:mock-srv.test;transport=tcp", "no port: so SRV is used")
+            try registered(a)
+            try waitServer("DNS SRV _sip._tcp.mock-srv.test"); try waitServer("DNS A pbx.mock-srv.test")
+        }
+    }
+    func testAServerNameWithNoSrvRecordFallsBackToItsAddress() throws {
+        try withMockDNS {
+            let a = account("7100") { $0.domain = "mock-a.test"; $0.changeTransport(to: .tcp) }
+            try registered(a)
+            try waitServer("DNS SRV _sip._tcp.mock-a.test"); try waitServer("DNS A mock-a.test")
+        }
+    }
+    func testOpusIsOfferedFirstAndACallCanUseIt() throws {
+        XCTAssertEqual(engine.availableCodecs().first?.name.lowercased(), "opus", "Opus is first until you move it")
+        let a = try registered(account("7100")); dial(a, "1001"); try waitServer("INVITE 1001")
+        XCTAssertTrue(serverLog().contains("opus/48000/2"), "the offer lists Opus")
+        engine.hangupAll(); try waitFor("the first call to end") { engine.calls.isEmpty }
+        dial(a, "1010"); try waitServer("INVITE 1010"); try waitFor("the call to be answered") { engine.calls.first?.connected == true }
+        guard let id = engine.calls.first?.id else { return XCTFail("no call") }
+        var si = pjsua_stream_info(); XCTAssertEqual(pjsua_call_get_stream_info(id, 0, &si), 0)
+        let n = si.info.aud.fmt.encoding_name
+        let name = n.ptr.map { String(decoding: UnsafeBufferPointer(start: UnsafeRawPointer($0).assumingMemoryBound(to: UInt8.self), count: Int(n.slen)), as: UTF8.self) } ?? ""
+        XCTAssertEqual(name.lowercased(), "opus", "the PBX chose Opus and the call uses it")
     }
     func testADisabledCodecIsNotOffered() throws {
         let all = engine.availableCodecs().map(\.id); XCTAssertTrue(all.contains { $0.hasPrefix("PCMA/") })

@@ -78,7 +78,7 @@ class WireTest {
     private fun serverSaw(text: String) = serverLog().contains(text)
     private fun waitServer(text: String, seconds: Int = 10) = waitFor("the server to log \"$text\"", seconds) { serverSaw(text) }
 
-    @Before fun fresh() { waitFor("no calls left over") { engine.calls.value.isEmpty() }; http("/clear"); settings.codecsOff = emptySet(); main { engine.applyCodecs() } }
+    @Before fun fresh() { waitFor("no calls left over") { engine.calls.value.isEmpty() }; http("/clear"); settings.codecsOff = emptySet(); settings.codecOrder = emptyList(); main { engine.applyCodecs() } }
     @After fun cleanUp() {
         main { engine.hangupAll() }; Thread.sleep(400)
         made.forEach { a -> main { engine.unregister(a.id) }; accounts.remove(a.id) }; made.clear()
@@ -408,6 +408,28 @@ class WireTest {
         assertEquals(1, engine.calls.value.size, "the call goes on")
         try { waitFor("the call screen to say it is not encrypted", 8) { engine.encryption.value.values.firstOrNull() == com.livenet.l1ne.sip.SipEngine.Security.NONE } }
         catch (e: AssertionError) { throw AssertionError("encryption=${engine.encryption.value} zrtp=${engine.zrtp.value} calls=${engine.calls.value.map { it.id to it.active }}\n" + e.message) }
+    }
+    // SRV records: a server named without a port is looked up with SRV first (its answer gives the real host and port), then by its plain address
+    private fun withMockDns(body: () -> Unit) {
+        http("/dns?ip=$host"); engine.dnsOverride = "$host:5354"; main { engine.applyDns() }
+        try { body() } finally { engine.dnsOverride = null; main { engine.applyDns() } }
+    }
+    @Test fun aServerNameWithTheUsualPortIsFoundThroughItsSrvRecord() = withMockDns {
+        val a = account("7100") { it.copy(domain = "mock-srv.test") }
+        assertEquals("sip:mock-srv.test;transport=tcp", a.serverURI, "no port: so SRV is used")
+        registered(a); waitServer("DNS SRV _sip._tcp.mock-srv.test"); waitServer("DNS A pbx.mock-srv.test")
+    }
+    @Test fun aServerNameWithNoSrvRecordFallsBackToItsAddress() = withMockDns {
+        val a = account("7100") { it.copy(domain = "mock-a.test") }
+        registered(a); waitServer("DNS SRV _sip._tcp.mock-a.test"); waitServer("DNS A mock-a.test")
+    }
+    @Test fun opusIsOfferedFirstAndACallCanUseIt() {
+        assertEquals("opus", engine.availableCodecs().firstOrNull()?.name?.lowercase(), "Opus is first until you move it")
+        val a = registered(account("7100")); dial(a, "1001"); waitServer("INVITE 1001")
+        assertTrue("opus/48000/2" in serverLog(), "the offer lists Opus")
+        main { engine.hangupAll() }; waitFor("the first call to end") { engine.calls.value.isEmpty() }
+        dial(a, "1010"); waitServer("INVITE 1010"); waitFor("the call to be answered") { engine.calls.value.firstOrNull()?.active == true }
+        assertEquals("opus", com.livenet.l1ne.sip.Native.nCodecName(engine.calls.value.first().id).lowercase(), "the PBX chose Opus and the call uses it")
     }
     @Test fun aDisabledCodecIsNotOffered() {
         val all = engine.availableCodecs().map { it.id }; assertTrue(all.any { it.startsWith("PCMA/") })

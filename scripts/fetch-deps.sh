@@ -2,6 +2,7 @@
 # Downloads the third-party sources L1ne is built on into vendor/ (not stored in this repo):
 #   - pjproject 2.17 (SIP stack)      https://github.com/pjsip/pjproject
 #   - OpenSSL 3.5.9 (TLS, DTLS-SRTP)  https://github.com/openssl/openssl  (SHA-256 checked)
+#   - Opus 1.5.2 (the Opus audio codec, BSD licence)  https://downloads.xiph.org/releases/opus  (SHA-256 from xiph's own SHA256SUMS list, checked)
 # Then build them with scripts/build-openssl.sh and scripts/build-pjsip.sh (iOS, macOS only) or scripts/build-android-native.sh (macOS, Linux, Windows).
 # Needs git, curl and tar; runs on macOS, Linux and Windows (Git Bash).
 set -euo pipefail
@@ -16,5 +17,13 @@ if [ ! -d "vendor/openssl-dl/$OSSL" ]; then
   curl -sSL -o "vendor/openssl-dl/$OSSL.tar.gz" "https://github.com/openssl/openssl/releases/download/$OSSL/$OSSL.tar.gz"
   . "$(dirname "$0")/lib.sh"; check_sha256 "$SHA" "vendor/openssl-dl/$OSSL.tar.gz"
   tar xzf "vendor/openssl-dl/$OSSL.tar.gz" -C vendor/openssl-dl
+fi
+OPUS=opus-1.5.2
+OPUS_SHA=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
+mkdir -p vendor/opus-dl
+if [ ! -d "vendor/opus-dl/$OPUS" ]; then
+  curl -sSL -o "vendor/opus-dl/$OPUS.tar.gz" "https://downloads.xiph.org/releases/opus/$OPUS.tar.gz"
+  . "$(dirname "$0")/lib.sh"; check_sha256 "$OPUS_SHA" "vendor/opus-dl/$OPUS.tar.gz"
+  tar xzf "vendor/opus-dl/$OPUS.tar.gz" -C vendor/opus-dl
 fi
 echo "done. Next: scripts/build-openssl.sh && scripts/build-pjsip.sh"

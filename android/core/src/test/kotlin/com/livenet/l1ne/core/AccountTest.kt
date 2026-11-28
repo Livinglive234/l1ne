@@ -13,6 +13,14 @@ class AccountTest {
         val a = acc { copy(intlPrefix = "1", formatWithPrefix = true) }
         assertEquals("7001", a.dial("7001")); assertEquals("*97", a.dial("*97")); assertEquals("555123", a.dial("555123"))      // too short for a phone number
     }
+    @Test fun theServerUriLeavesOutTheUsualPortForANameSoSrvRecordsAreUsed() {
+        val name = Account(domain = "pbx.example.com").withTransport(Transport.TLS)
+        assertEquals("sip:pbx.example.com;transport=tls", name.serverURI)
+        assertEquals("sip:pbx.example.com;transport=udp", name.withTransport(Transport.UDP).serverURI)
+        assertEquals("sip:pbx.example.com:5080;transport=udp", name.withTransport(Transport.UDP).copy(port = 5080).serverURI)
+        assertEquals("sip:192.168.1.5:5060;transport=udp", Account(domain = "192.168.1.5").withTransport(Transport.UDP).serverURI)
+        assertEquals("sip:[2001:db8::1]:5060;transport=udp", Account(domain = "[2001:db8::1]").withTransport(Transport.UDP).serverURI)
+    }
     @Test fun stripThenAddPrefix() {
         val a = acc { copy(dialStripPrefix = "9", dialAddPrefix = "00") }
         assertEquals("005551234567", a.dial("95551234567")); assertEquals("007001", a.dial("7001"))

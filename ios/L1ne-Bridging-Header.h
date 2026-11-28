@@ -2,3 +2,5 @@
 #include "l1ne_zrtp_tp.h"
 #include "l1ne_autoanswer.h"
 #include "l1ne_conference.h"
+#include "l1ne_opus.h"
+#include "l1ne_dns.h"

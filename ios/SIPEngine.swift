@@ -214,6 +214,8 @@ final class SIPEngine: ObservableObject {
         media.snd_auto_close_time = 5
 
         guard pjsua_init(&cfg, &log, &media) == 0 else { return }
+        l1ne_opus_setup()                                  // Opus: wideband and mono, like the audio path
+        applyDNS()                                         // the phone's DNS servers, so SIP names are looked up with SRV records
 
         // Transports. TLS verifies the server against the CA bundle shipped in the app (OpenSSL has no access to the
         // iPhone's own trust store). UDP and TCP exist so accounts can use them; IPv6 only if allowed.
@@ -268,7 +270,7 @@ final class SIPEngine: ObservableObject {
 
         let name = account.displayName.replacingOccurrences(of: "\"", with: "")
         ac.id = cs.make(name.isEmpty ? "sip:\(account.username)@\(account.domain)" : "\"\(name)\" <sip:\(account.username)@\(account.domain)>")
-        let registrar = account.registrarURI.isEmpty ? "sip:\(account.domain):\(account.port);transport=\(account.transport.rawValue)" : account.registrarURI
+        let registrar = account.registrarURI.isEmpty ? account.serverURI : account.registrarURI
         ac.reg_uri = cs.make(registrar)
         // Send everything (calls, texts, the voicemail subscription) through the server over the account's own
         // transport. Without a route PJSIP would resolve the domain and use plain UDP 5060, which a TLS-only PBX never sees.
@@ -410,8 +412,17 @@ final class SIPEngine: ObservableObject {
         }
     }
 
+    /// DNS servers for SIP name lookups (A, AAAA and SRV): the phone's own, unless `dnsOverride` names others (tests).
+    var dnsOverride: String?
+    func applyDNS() {
+        var buf = [CChar](repeating: 0, count: 256)
+        _ = l1ne_dns_system(&buf, buf.count)
+        _ = l1ne_dns_set(dnsOverride ?? String(cString: buf))
+    }
+
     func networkChanged() {
         guard started else { return }
+        applyDNS()
         unansweredAtNetworkChange = Set(calls.filter { !$0.connected && !$0.incoming }.map(\.id))
         if AppSettings.shared.wifiOnly { reregisterAll(); return }
         var p = pjsua_ip_change_param()
@@ -474,10 +485,9 @@ final class SIPEngine: ObservableObject {
             return Codec(id: id, name: p[0], rate: Int(p.count > 1 ? p[1] : "") ?? 8000, channels: Int(p.count > 2 ? p[2] : "") ?? 1)
         }
         let order = AppSettings.shared.codecOrder
-        all.sort { a, b in
-            let ia = order.firstIndex(of: a.id) ?? Int.max, ib = order.firstIndex(of: b.id) ?? Int.max
-            return ia == ib ? false : ia < ib
-        }
+        // a codec you have not placed yet goes after the ones you have, except Opus (HD voice), which comes first until you move it
+        func rank(_ c: Codec) -> Int { order.firstIndex(of: c.id) ?? (c.name.lowercased() == "opus" ? -1 : Int.max) }
+        all.sort { rank($0) < rank($1) }
         return all
     }
 

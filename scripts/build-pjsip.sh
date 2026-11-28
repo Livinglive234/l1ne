@@ -48,11 +48,12 @@ build_slice() {
 #define PJSUA_MAX_ACC 8
 EOF
 
+  "$ROOT/scripts/build-opus.sh" "$name"
   echo "==> $name: configure"
   ( cd "$dir/src"
     DEVPATH="$dev" IPHONESDK="$sdk" ARCH="-arch arm64" MIN_IOS="$minflag=$MIN_IOS" \
       ./configure-iphone --disable-video --disable-opencore-amr --disable-silk --disable-bcg729 \
-        --disable-libyuv --disable-libwebrtc --disable-opus --disable-darwin-ssl \
+        --disable-libyuv --disable-libwebrtc --with-opus="$ROOT/vendor/opus/$name" --disable-darwin-ssl \
         --with-ssl="$ROOT/vendor/openssl/$name" >"$dir/configure.log" 2>&1 \
       || { tail -30 "$dir/configure.log"; exit 1; }
     echo "==> $name: make"
@@ -61,7 +62,7 @@ EOF
   )
 
   echo "==> $name: merging libraries"
-  local libs=( "$dir"/src/*/lib/*.a "$dir"/src/third_party/lib/*.a "$ROOT/vendor/openssl/$name/lib/libssl.a" "$ROOT/vendor/openssl/$name/lib/libcrypto.a" )
+  local libs=( "$dir"/src/*/lib/*.a "$dir"/src/third_party/lib/*.a "$ROOT/vendor/openssl/$name/lib/libssl.a" "$ROOT/vendor/openssl/$name/lib/libcrypto.a" "$ROOT/vendor/opus/$name/lib/libopus.a" )
   libtool -static -o "$dir/libpjsip.a" "${libs[@]}" 2>/dev/null
 }
 

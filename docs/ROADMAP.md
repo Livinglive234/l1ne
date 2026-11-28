@@ -1,11 +1,11 @@
 # Roadmap
 
-What exists, what is next, and what is deliberately later. Updated 2026-11-25.
+What exists, what is next, and what is deliberately later. Updated 2026-11-28.
 
 ## Built, under test
 Both apps (iPhone and Android) have accounts and settings, calls with in-call controls, contacts (own address book, imports and syncs), text messages,
 call history, voicemail and message-waiting, codec list, recording, early media, local ringback tones, quiet redial after a network change, Wi-Fi-only, IPv6,
-DTLS-SRTP, Linphone-style provisioning, QR setup, `sip:` links and a first-run welcome screen. Android adds the system call screen, a foreground service and
+DTLS-SRTP, ZRTP (including AES-GCM and AES-256, checked against Linphone's library), conference calls and call waiting, the Opus codec, DNS SRV lookups, Linphone-style provisioning, QR setup, `sip:` links and a first-run welcome screen. Android adds the system call screen, a foreground service and
 Bluetooth routing. Verified against a local mock SIP/TLS server, real OpenLDAP and Radicale servers, and a real FreePBX server.
 
 ## Next
@@ -100,4 +100,4 @@ Not started. A softphone on the computer, with the same privacy rules (no accoun
 - **No push needed** on a desktop: the app can stay running and registered.
 
 ## LATER: other deferred items
-Opus (many PBXes offer none), conference calls, and Linphone-server features (file sharing, meetings), which a plain SIP server cannot provide.
+Linphone-server features (file sharing, meetings), which a plain SIP server cannot provide.

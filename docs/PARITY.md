@@ -16,7 +16,7 @@ This file records the decisions from that comparison (what L1ne copies, in what 
 | Media encryption: SRTP / ZRTP / DTLS / None | SRTP (SDES) and None | A | ZRTP is not in PJSIP; DTLS-SRTP needs OpenSSL, which L1ne builds for TLS too |
 | Media encryption mandatory | Switch (SRTP mandatory vs optional) | A | Maps to `use_srtp` mandatory/optional |
 | Accept early media / Allow outgoing early media | Two switches | A | |
-| Audio codecs list with switches and order | Codec list, enable/disable, reorder | A | `pjsua_codec_set_priority`. Today built in: PCMU, PCMA, GSM, G722, speex, iLBC. **Opus** needs the Opus library built for iOS (B). G729 is patent/licence encumbered, skip |
+| Audio codecs list with switches and order | Codec list, enable/disable, reorder | A | `pjsua_codec_set_priority`. Built in: **Opus** (wideband, mono; first in the list until you move it), PCMU, PCMA, GSM, G722, speex, iLBC. G729 is patent/licence encumbered, skip |
 | Video codecs (H265, H264, AV1, VP8) and "Enable video FEC" | Video calls | C (on the roadmap, see ROADMAP.md) | Large project: PJSIP rebuilt with video (VideoToolbox H264, libvpx), camera, video UI. Decide separately |
 | Advanced calls settings screen | New Settings > Calls > Advanced | A | |
 

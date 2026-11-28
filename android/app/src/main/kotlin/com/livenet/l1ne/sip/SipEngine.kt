@@ -71,7 +71,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         Native.listener = { t, a, b, s1, s2 -> main.post { event(t, a, b, s1, s2) } }
         Native.nZrtpCache(java.io.File(app.filesDir, "zrtp.cache").absolutePath)
         started = Native.nInit(ca.absolutePath, settings.allowIPv6) == 0
-        if (started) { applyCodecs(); Native.nEarlyMedia(settings.acceptEarlyMedia) }
+        if (started) { applyDns(); applyCodecs(); Native.nEarlyMedia(settings.acceptEarlyMedia) }
         watchNetwork(); main.postDelayed(statsLoop, 2000)
     }
 
@@ -133,8 +133,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         unregister(a.id)
         if (!a.enabled) { setReg(a.id, "Off"); return }
         if (settings.wifiOnly && !onWifi()) { setReg(a.id, "Waiting for Wi-Fi"); return }
-        val hostPort = "sip:${a.domain}:${a.port};transport=${a.transport.wire}"
-        val reg = a.registrarURI.ifEmpty { hostPort }
+        val reg = a.registrarURI.ifEmpty { a.serverURI }
         var route = a.outboundProxy.ifEmpty { reg }
         if (!route.contains(";lr")) route += ";lr"
         val name = a.displayName.replace("\"", "")
@@ -156,6 +155,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
             return
         }
         if (settings.wifiOnly) registerMissing()
+        applyDns()
         Native.nIpChange()
     }
 
@@ -184,6 +184,15 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
             val pj = pjAcc[a.id]
             if (pj != null) { setReg(a.id, "Registering…"); Native.nRefreshReg(pj) } else register(a)
         }
+    }
+    /** DNS servers for SIP name lookups (A, AAAA and SRV): the active network's own, unless [dnsOverride] names others (tests). */
+    var dnsOverride: String? = null
+    fun applyDns() {
+        val own = runCatching {
+            val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+            cm.getLinkProperties(cm.activeNetwork)?.dnsServers.orEmpty().mapNotNull { it.hostAddress?.substringBefore('%') }.filter { !it.startsWith("fe80") }.joinToString(",")
+        }.getOrDefault("")
+        Native.nDnsSet(dnsOverride ?: own)
     }
     fun registerAll() = store.accounts.value.forEach { register(it) }
     /** Registers the accounts that are not registered with PJSIP yet and leaves the rest alone. Starting the service or the activity must use this,
@@ -483,7 +492,8 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         start()
         val all = Native.nCodecs().lines().filter { it.isNotBlank() }.map { it.substringBefore('|') }.filter { !it.startsWith("AMR") }   // phone-network AMR from Android MediaCodec; a PBX never uses it
         val order = settings.codecOrder
-        val sorted = order.filter { it in all } + all.filter { it !in order }
+        // a codec you have not placed yet goes after the ones you have, except Opus (HD voice), which comes first until you move it
+        val sorted = all.filter { it !in order && it.startsWith("opus", ignoreCase = true) } + order.filter { it in all } + all.filter { it !in order && !it.startsWith("opus", ignoreCase = true) }
         return sorted.map { id -> val n = id.substringBefore('/'); val rate = id.split('/').getOrNull(1)?.toIntOrNull() ?: 8000
             Codec(id, n, when { rate >= 16000 -> "Wideband · ${rate / 1000} kHz"; else -> "Narrowband · 8 kHz" }) }
     }

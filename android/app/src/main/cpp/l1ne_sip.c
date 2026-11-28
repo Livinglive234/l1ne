@@ -36,6 +36,8 @@ static void reg_thread(void) { if (!pj_thread_is_registered()) { static pj_threa
 
 #include "l1ne_autoanswer.h"
 #include "l1ne_conference.h"
+#include "l1ne_opus.h"
+#include "l1ne_dns.h"
 static int g_auto[PJSUA_MAX_CALLS];            /* the INVITE asked to be answered automatically (an intercom or page) */
 static void send_call(pjsua_call_id id, const char *type) {
     pjsua_call_info ci; if (pjsua_call_get_info(id, &ci) != 0) return;
@@ -124,6 +126,7 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nInit(JNIEnv *env, jclas
     pjsua_logging_config lc; pjsua_logging_config_default(&lc); lc.console_level = 0; lc.level = 5; lc.cb = log_cb;
     pjsua_media_config mc; pjsua_media_config_default(&mc); mc.snd_auto_close_time = 5;
     if ((st = pjsua_init(&cfg, &lc, &mc)) != PJ_SUCCESS) return st;
+    l1ne_opus_setup();                                       /* Opus: wideband and mono, like the audio path */
     pj_log_set_level(5); pj_log_set_log_func((void (*)(int, const char *, int))log_cb);
     pjsua_transport_config t; pjsua_transport_config_default(&t);
     t.tls_setting.verify_server = PJ_TRUE;
@@ -217,6 +220,9 @@ JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nHold(JNIEnv *e, jcl
     (void)e; (void)c; reg_thread(); if (!live(call)) return JNI_FALSE; return (on ? pjsua_call_set_hold(call, NULL) : pjsua_call_reinvite(call, PJSUA_CALL_UNHOLD, NULL)) == PJ_SUCCESS;
 }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nRefreshReg(JNIEnv *e, jclass c, jint acc) { (void)e; (void)c; reg_thread(); if (acc >= 0 && acc < PJSUA_MAX_ACC && pjsua_acc_is_valid(acc)) pjsua_acc_set_registration(acc, PJ_TRUE); }
+JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nDnsSet(JNIEnv *env, jclass c, jstring js) {
+    (void)c; reg_thread(); const char *s = (*env)->GetStringUTFChars(env, js, NULL); int r = l1ne_dns_set(s); (*env)->ReleaseStringUTFChars(env, js, s); return r;
+}
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nIpChange(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); pjsua_ip_change_param p; pjsua_ip_change_param_default(&p); pjsua_handle_ip_change(&p); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nSound(JNIEnv *e, jclass c, jboolean on) {
     (void)e; (void)c; reg_thread(); if (on) pjsua_set_snd_dev(PJMEDIA_AUD_DEFAULT_CAPTURE_DEV, PJMEDIA_AUD_DEFAULT_PLAYBACK_DEV); else pjsua_set_no_snd_dev();
@@ -229,6 +235,12 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nSendText(JNIEnv *env, j
 }
 JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nVersion(JNIEnv *env, jclass c) { (void)c; return (*env)->NewStringUTF(env, pj_get_version()); }
 
+/* the codec a call is using ("opus", "PCMU"…), or "" (tests and diagnostics) */
+JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nCodecName(JNIEnv *env, jclass c, jint call) {
+    (void)c; reg_thread(); char out[32] = ""; pjsua_stream_info si;
+    if (live(call) && pjsua_call_get_stream_info(call, 0, &si) == PJ_SUCCESS && si.type == PJMEDIA_TYPE_AUDIO) cstr(si.info.aud.fmt.encoding_name, out, sizeof out);
+    return (*env)->NewStringUTF(env, out);
+}
 /* codecs: "id|priority\n" lines */
 JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nCodecs(JNIEnv *env, jclass c) {
     (void)c; reg_thread(); pjsua_codec_info ci[32]; unsigned n = 32; static char out[2048]; out[0] = 0;

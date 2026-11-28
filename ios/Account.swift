@@ -42,6 +42,14 @@ struct Account: Codable, Identifiable, Equatable {
     /// The standard SIP port for a transport: 5060 for UDP and TCP, 5061 for TLS.
     static func defaultPort(for t: Transport) -> Int { t == .tls ? 5061 : 5060 }
 
+    /// The server as a SIP URI. The port is left out when it is the transport's usual one and the server is a name, so DNS SRV records (_sips._tcp, _sip._udp…) are looked up first,
+    /// with the usual port as the fallback; an address, or an unusual port, is used as typed.
+    var serverURI: String {
+        let isName = domain.contains { $0.isLetter } && !domain.contains(":")
+        let hostPort = isName && port == Account.defaultPort(for: transport) ? domain : "\(domain):\(port)"
+        return "sip:\(hostPort);transport=\(transport.rawValue)"
+    }
+
     /// Switching transport moves the port with it, unless you set a custom one (anything but 5060 / 5061).
     mutating func changeTransport(to t: Transport) {
         if port == 5060 || port == 5061 || port <= 0 { port = Account.defaultPort(for: t) }

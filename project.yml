@@ -68,7 +68,7 @@ targets:
         OTHER_CFLAGS: [-DPJ_AUTOCONF=1]
         SWIFT_OBJC_BRIDGING_HEADER: ios/L1ne-Bridging-Header.h
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/native/zrtp", "$(SRCROOT)/native/common", "$(SRCROOT)/vendor/openssl/ios-arm64/include"]
-        OTHER_LDFLAGS: [-lc++, -framework, Network, -framework, Security, -framework, AudioToolbox,
+        OTHER_LDFLAGS: [-lc++, -lresolv, -framework, Network, -framework, Security, -framework, AudioToolbox,
                         -framework, CoreAudio, -framework, AVFoundation, -framework, CFNetwork,
                         -framework, CoreMedia, -framework, CoreVideo, -framework, VideoToolbox]
 

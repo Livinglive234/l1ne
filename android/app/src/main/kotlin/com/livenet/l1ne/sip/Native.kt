@@ -36,6 +36,8 @@ object Native {
     @JvmStatic external fun nConfMute(on: Boolean)
     @JvmStatic external fun nConfMembers(): IntArray
     @JvmStatic external fun nConfConnected(from: Int, to: Int): Boolean
+    @JvmStatic external fun nCodecName(call: Int): String            // the codec a call uses (tests)
+    @JvmStatic external fun nDnsSet(servers: String): Int             // DNS servers (comma-separated) for SIP name lookups, so SRV records are used
     @JvmStatic external fun nIpChange()
     @JvmStatic external fun nSound(on: Boolean)
     @JvmStatic external fun nSendText(acc: Int, to: String, text: String, tag: Int): Int

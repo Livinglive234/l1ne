@@ -7,6 +7,7 @@ instance covers every scenario:
              7104: 404 (unknown extension)   7105: 503 (server down)   7106: never answers
   INVITE     1001 answers (200 OK, SDP: first offered codec, SRTP echoed if offered)   1002: 486 Busy   1003: 183 early media, then 200
              1004: rings (180) forever   1005: 404   1006: 603 Decline   1007: answers with media on port 40001: a peer with no ZRTP that plays a higher tone in the clear (when --zrtp-peer is given)
+             1010: answers with Opus (every other extension answers with a codec that is not Opus, as a PBX without Opus does)
              1008: Asterisk-style bridge: answers with media on port 40003, a relay that rewrites RTP headers and drops anything that is not RTP (ZRTP), like Asterisk bridging two phones
              1009: Asterisk with direct media: the same, then re-INVITEs the phone to the ZRTP peer (port 40000) a moment after answering, as direct_media=yes does
              anything else: answered like 1001; its media goes to port 40000, where --zrtp-peer (tests/zrtp/zrtp_peer.c) speaks ZRTP when it is started
@@ -17,9 +18,13 @@ instance covers every scenario:
 A tiny HTTP control port lets a test see and steer it:
   GET /log            everything the server saw, one line each
   GET /clear          forget the log
+  GET /dns?ip=10.0.2.2           the address the DNS server answers for pbx.mock-srv.test and mock-a.test
   GET /peer-goclear              make the ZRTP peer (port 40000) ask to switch its call to unencrypted (GoClear)
   GET /invite?user=7100          ring the registered phone (an incoming call); add &autoanswer=1 for an intercom call that asks to be answered by itself
   GET /text?user=7100&text=hi    send the registered phone a text message
+
+  DNS        UDP, on --dns-port (5354): SRV records for mock-srv.test (_sip._tcp / _sip._udp / _sips._tcp -> pbx.mock-srv.test, port 5060) and A records for pbx.mock-srv.test and mock-a.test
+             (mock-a.test has no SRV records, to show the fall back to the address). The address answered is set with GET /dns?ip=...  (default 127.0.0.1)
 
 usage: pbx.py [--host 0.0.0.0] [--sip-port 5060] [--stun-port 3478] [--http-port 8099] [--zrtp-peer /path/to/zrtp_peer]
 """
@@ -28,7 +33,7 @@ from urllib.parse import urlparse, parse_qs
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--host", default="0.0.0.0"); ap.add_argument("--sip-port", type=int, default=5060)
-ap.add_argument("--stun-port", type=int, default=3478); ap.add_argument("--http-port", type=int, default=8099); ap.add_argument("--zrtp-peer", default="")
+ap.add_argument("--stun-port", type=int, default=3478); ap.add_argument("--http-port", type=int, default=8099); ap.add_argument("--zrtp-peer", default=""); ap.add_argument("--dns-port", type=int, default=5354)
 args = ap.parse_args()
 
 LOG = []
@@ -67,9 +72,12 @@ def contact(host, proto="tcp"): return f"Contact: <sip:pbx@{host}:{args.sip_port
 
 def mport(callee): return 40001 if callee == "1007" else 40003 if callee in ("1008", "1009") else 40000
 
-def sdp_answer(offer, host, port=40000):
+def sdp_answer(offer, host, port=40000, opus=False):
     m = re.search(r"^m=audio (\d+) (\S+) (.*)$", offer, re.M)
     proto = m.group(2) if m else "RTP/AVP"; fmts = m.group(3).split() if m else ["0"]
+    isopus = lambda f: re.search(rf"^a=rtpmap:{f} opus/", offer, re.M | re.I) is not None
+    pick = [f for f in fmts if isopus(f)] if opus else [f for f in fmts if not isopus(f)]       # a PBX without Opus answers with another codec; 1010 answers with Opus
+    fmts = pick or fmts
     fmt = fmts[0]; rtpmap = re.search(rf"^a=rtpmap:{fmt} (\S+)", offer, re.M)
     if fmt == "101" and len(fmts) > 1: fmt = fmts[1]; rtpmap = re.search(rf"^a=rtpmap:{fmt} (\S+)", offer, re.M)
     d = "sendrecv"
@@ -132,7 +140,7 @@ async def process(text, send, host, proto):
         if not first:   # re-INVITE: hold or resume
             offer_dir = next((x for x in ("sendonly", "inactive", "recvonly", "sendrecv") if f"a={x}" in body), "sendrecv")
             log("re-INVITE", f"dir={offer_dir}", "(hold)" if offer_dir in ("sendonly", "inactive") else "(resume)")
-            await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee)))); return
+            await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee), callee == "1010"))); return
         dialogs[cid] = {"callee": callee, "target": ruri}
         log("INVITE", callee, "|", media_summary(body))
         for l in body.splitlines():
@@ -143,11 +151,11 @@ async def process(text, send, host, proto):
         elif callee == "1006": log("-> 603 Decline"); await send(reply(603, "Decline", hs, vias))
         elif callee == "1004": log("-> 180 (ringing forever)"); await send(reply(180, "Ringing", hs, vias, [contact(host, proto)]))
         elif callee == "1003":
-            log("-> 183 early media"); await send(reply(183, "Session Progress", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee))))
-            await asyncio.sleep(1.2); log("-> 200 OK (after early media)"); await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee))))
+            log("-> 183 early media"); await send(reply(183, "Session Progress", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee), callee == "1010")))
+            await asyncio.sleep(1.2); log("-> 200 OK (after early media)"); await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee), callee == "1010")))
         else:
             await send(reply(180, "Ringing", hs, vias, [contact(host, proto)])); await asyncio.sleep(0.4)
-            log("-> 200 OK"); await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee))))
+            log("-> 200 OK"); await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee), callee == "1010")))
             if callee == "1009":          # direct media: once answered, tell the phone to send to the other phone itself
                 async def direct(offer=body, c=hs.get("contact", ""), frm=hs["to"] + ";tag=" + TAG, to=hs["from"], call=cid, h=host):
                     await asyncio.sleep(1.5); log("-> re-INVITE to phone (direct media: media now goes to the other phone)")
@@ -233,6 +241,7 @@ async def http(reader, writer):
     u = urlparse(line.split()[1]) if line else urlparse("/"); q = {k: v[0] for k, v in parse_qs(u.query).items()}; out = "ok"
     if u.path == "/log": out = "\n".join(LOG) + "\n"
     elif u.path == "/clear": LOG.clear()
+    elif u.path == "/dns": DNS_IP[0] = q.get("ip", "127.0.0.1"); out = f"the DNS server now answers {DNS_IP[0]}\n"
     elif u.path == "/peer-goclear": open("/tmp/l1ne-peer-goclear", "w").close(); out = "asked the ZRTP peer to switch the call to unencrypted\n"
     elif u.path == "/invite": out = await invite(q.get("user", "7100"), q.get("autoanswer") == "1")
     elif u.path == "/text": out = await text(q.get("user", "7100"), q.get("text", "hello"))
@@ -255,11 +264,40 @@ async def text(user, body):
                f"From: <sip:7201@mockpbx>;tag={uuid.uuid4().hex[:8]}\r\nTo: <sip:{user}@mockpbx>\r\nCall-ID: {uuid.uuid4().hex}\r\nCSeq: 1 MESSAGE\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\n\r\n{body}")
     log("-> MESSAGE to phone:", body); return "sent"
 
+DNS_IP = ["127.0.0.1"]
+def dns_name(data, off):
+    labels = []
+    while data[off]:
+        n = data[off]; labels.append(data[off + 1:off + 1 + n].decode()); off += 1 + n
+    return ".".join(labels).lower(), off + 1
+def dns_enc(name): return b"".join(bytes([len(l)]) + l.encode() for l in name.split(".")) + b"\x00"
+def dns_answer(data):
+    if len(data) < 12: return None
+    qid = data[:2]; name, off = dns_name(data, 12); qtype = struct.unpack("!H", data[off:off + 2])[0]; question = data[12:off + 4]
+    ip = bytes(int(x) for x in DNS_IP[0].split("."))
+    known_a = name in ("pbx.mock-srv.test", "mock-a.test"); is_srv_name = name.endswith(".mock-srv.test") and name.split(".")[0] in ("_sip", "_sips")
+    answers, extra = [], []
+    if qtype == 33 and is_srv_name and name.split(".")[1] in ("_tcp", "_udp", "_tls"):
+        target = "pbx.mock-srv.test"; rd = struct.pack("!HHH", 0, 0, 5060) + dns_enc(target)
+        answers.append(b"\xc0\x0c" + struct.pack("!HHIH", 33, 1, 60, len(rd)) + rd)
+        extra.append(dns_enc(target) + struct.pack("!HHIH", 1, 1, 60, 4) + ip)
+    elif qtype == 1 and known_a: answers.append(b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 60, 4) + ip)
+    rcode = 0 if (answers or known_a or is_srv_name) else 3
+    log("DNS", {1: "A", 28: "AAAA", 33: "SRV"}.get(qtype, qtype), name, "->", f"{len(answers)} answer(s)" if rcode == 0 else "no such name")
+    return qid + struct.pack("!HHHHH", 0x8180 | rcode, 1, len(answers), 0, len(extra)) + question + b"".join(answers) + b"".join(extra)
+class Dns(asyncio.DatagramProtocol):
+    def connection_made(self, t): self.t = t
+    def datagram_received(self, data, addr):
+        try: r = dns_answer(data)
+        except Exception: r = None
+        if r: self.t.sendto(r, addr)
+
 async def main():
     loop = asyncio.get_running_loop()
     await asyncio.start_server(tcp_client, args.host, args.sip_port)
     await loop.create_datagram_endpoint(UdpSip, local_addr=(args.host, args.sip_port))
     await loop.create_datagram_endpoint(Stun, local_addr=(args.host, args.stun_port))
+    await loop.create_datagram_endpoint(Dns, local_addr=(args.host, args.dns_port))
     await asyncio.start_server(http, args.host, args.http_port)
     if args.zrtp_peer:                                   # a media peer that speaks ZRTP on 40000; what it prints goes into the log
         for port, mode in (("40000", ""), ("40001", "plain"), ("40003", "asterisk")):         # 40001 is 1007's media: a peer with no ZRTP that answers in the clear with a higher tone

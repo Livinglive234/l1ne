@@ -177,6 +177,14 @@ check(sdes.media == .srtpSDES, "SRTP chosen on TLS is kept")
 var udp = Account(); udp.media = .srtpSDES; udp.mediaMandatory = true; udp.changeTransport(to: .udp); udp.domain = "pbx.example.com"; udp.finishNewAccount()
 check(udp.media == .none && udp.mediaMandatory == false && udp.port == 5060, "new UDP account: no SDES (it needs TLS), port 5060")
 
+// the server as a URI: a name on the usual port has no port (so DNS SRV records are used); an address or an unusual port keeps it
+var su = Account(); su.domain = "pbx.example.com"; su.changeTransport(to: .tls)
+check(su.serverURI == "sip:pbx.example.com;transport=tls", "a name on TLS 5061: no port, so SRV is looked up")
+su.changeTransport(to: .udp); check(su.serverURI == "sip:pbx.example.com;transport=udp", "a name on UDP 5060: no port")
+su.port = 5080; check(su.serverURI == "sip:pbx.example.com:5080;transport=udp", "an unusual port is kept")
+su.port = 5060; su.domain = "192.168.1.5"; check(su.serverURI == "sip:192.168.1.5:5060;transport=udp", "an address keeps its port")
+su.domain = "[2001:db8::1]"; check(su.serverURI == "sip:[2001:db8::1]:5060;transport=udp", "an IPv6 address keeps its port")
+
 // contacts: sources, replacement and the rule that a directory never touches your own entries
 MainActor.assumeIsolated {
     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("l1ne-contacts-test-\(UUID().uuidString).json")
