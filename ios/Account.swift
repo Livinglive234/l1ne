@@ -231,10 +231,11 @@ final class AccountStore: ObservableObject {
     func dialAccount(_ id: UUID?) -> Account? { id.flatMap(account) ?? selected }
 
     func save(_ account: Account, secret: String?, turnSecret: String? = nil) {
+        let isNew = !accounts.contains { $0.id == account.id }
         if let i = accounts.firstIndex(where: { $0.id == account.id }) { accounts[i] = account } else { accounts.append(account) }
         if let secret { Keychain.set(secret, for: account.id.uuidString) }
         if let turnSecret { Keychain.set(turnSecret, for: account.id.uuidString + ".turn") }
-        if selectedID == nil || !accounts.contains(where: { $0.id == selectedID }) { select(account.id) }
+        if isNew || selectedID == nil || !accounts.contains(where: { $0.id == selectedID }) { select(account.id) }          // a newly added account becomes the one that dials
         persist()
     }
 

@@ -84,7 +84,7 @@ struct WelcomeView: View {
                         Button(action: login) {
                             HStack(spacing: 10) {
                                 if pending != nil { ProgressView().tint(Theme.onBrand) }
-                                Text(pending != nil ? "Signing in…" : "Login").font(.headline)
+                                Text(pending != nil ? "Signing in…" : "Sign in").font(.headline)
                             }
                             .foregroundStyle(Theme.onBrand).frame(maxWidth: .infinity).frame(height: 46)
                             .background(Theme.brand.opacity(canLogin || pending != nil ? 1 : 0.4), in: Capsule())

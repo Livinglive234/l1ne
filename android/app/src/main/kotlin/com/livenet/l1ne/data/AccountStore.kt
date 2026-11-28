@@ -52,6 +52,7 @@ class AccountStore(context: Context) {
         val list = _accounts.value.toMutableList()
         val i = list.indexOfFirst { it.id == a.id }
         if (i >= 0) list[i] = a else list.add(a)
+        if (i < 0) select(a.id)          // a newly added account becomes the one that dials
         val e = prefs.edit().putString("list", encode(list))
         e.apply(); _accounts.value = list
         if (secret != null) putSecret(a.id, secret)

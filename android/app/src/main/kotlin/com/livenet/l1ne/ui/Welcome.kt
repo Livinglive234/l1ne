@@ -159,7 +159,7 @@ fun WelcomeScreen(signingIn: Boolean, setSigningIn: (Boolean) -> Unit, onClose: 
                 Button(::login, Modifier.fillMaxWidth().height(if (compact) 42.dp else 46.dp), enabled = canLogin && pending == null, shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = L1neColors.Brand, contentColor = L1neColors.OnBrand, disabledContainerColor = L1neColors.Brand.copy(alpha = 0.4f), disabledContentColor = L1neColors.OnBrand)) {
                     if (pending != null) { CircularProgressIndicator(Modifier.size(18.dp), color = L1neColors.OnBrand, strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)) }
-                    Text(if (pending != null) "Signing in…" else "Login", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                    Text(if (pending != null) "Signing in…" else "Sign in", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
                 }
                 if (pending != null) {
                     TextButton({ removePending(); error = null; setSigningIn(false) }) { Text("Cancel", color = L1neColors.Muted) }

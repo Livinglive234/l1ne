@@ -217,6 +217,12 @@ final class WireTests: XCTestCase {
         let l = serverLog(); XCTAssertTrue(l.contains("UDP/TLS/RTP/SAVP") && l.contains("a=fingerprint"), l)
     }
     // Auto answer: only when the account has it on, the call asks for it, and the caller is allowed
+    func testANewlyAddedAccountBecomesTheOneThatDials() throws {
+        let first = account("7100"); XCTAssertEqual(accounts.selected?.id, first.id)
+        let second = account("7101"); XCTAssertEqual(accounts.selected?.id, second.id, "the new account is the default")
+        var edited = first; edited.label = "renamed"; accounts.save(edited, secret: nil)
+        XCTAssertEqual(accounts.selected?.id, second.id, "changing an old account does not take the place of the default")
+    }
     func testRecentsGroupsCallsOfTheSameKindWithinAnHour() {
         let now = Date()
         func rec(_ peer: String, _ d: CallRecord.Direction, _ minsAgo: Double) -> CallRecord { CallRecord(date: now.addingTimeInterval(-minsAgo * 60), peer: peer, accountID: nil, direction: d, duration: 5) }

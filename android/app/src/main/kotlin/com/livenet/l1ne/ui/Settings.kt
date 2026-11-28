@@ -306,7 +306,7 @@ fun AccountEditorScreen(id: String?, onSubmit: ((Account, String) -> Unit)? = nu
                 Card { Field("Authentication ID (if different)", a.authUser, { a = a.copy(authUser = it) }); Field("Registrar URI", a.registrarURI, { a = a.copy(registrarURI = it) }, KeyboardType.Uri); Field("Outbound SIP proxy URI", a.outboundProxy, { a = a.copy(outboundProxy = it) }, KeyboardType.Uri) }
                 Spacer(Modifier.height(16.dp))
                 Button(::save, Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp), enabled = a.username.isNotEmpty() && secret.isNotEmpty() && server.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = L1neColors.Brand, contentColor = L1neColors.OnBrand)) { Text("Login", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
+                    colors = ButtonDefaults.buttonColors(containerColor = L1neColors.Brand, contentColor = L1neColors.OnBrand)) { Text("Sign in", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
             } else {
                 SectionHeader("Details")
                 Card {
@@ -325,7 +325,7 @@ fun AccountEditorScreen(id: String?, onSubmit: ((Account, String) -> Unit)? = nu
                     Field("Port", a.port.toString(), { a = a.copy(port = it.filter(Char::isDigit).toIntOrNull() ?: 0) }, KeyboardType.Number)
                     Field("Registrar URI (optional)", a.registrarURI, { a = a.copy(registrarURI = it) }, KeyboardType.Uri); Field("Outbound SIP proxy URI (optional)", a.outboundProxy, { a = a.copy(outboundProxy = it) }, KeyboardType.Uri)
                     Field("Expire (seconds)", a.expires.toString(), { a = a.copy(expires = it.filter(Char::isDigit).toIntOrNull() ?: 3600) }, KeyboardType.Number) }
-                SectionHeader("Login")
+                SectionHeader("Sign in")
                 Card { Field("Username / extension", a.username, { a = a.copy(username = it) }); Secret("Secret (leave empty to keep)", secret) { secret = it }; Field("Authentication ID (if different)", a.authUser, { a = a.copy(authUser = it) }) }
                 SectionHeader("Dialling")
                 Card { Field("Strip prefix", a.dialStripPrefix, { a = a.copy(dialStripPrefix = it) }); Field("Add prefix", a.dialAddPrefix, { a = a.copy(dialAddPrefix = it) }); Field("Outside-line prefix (for example 9)", a.outboundPrefix, { a = a.copy(outboundPrefix = it) })

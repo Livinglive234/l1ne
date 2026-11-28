@@ -255,6 +255,11 @@ class WireTest {
         val code = engine.zrtp.value.values.first().code
         assertEquals(4, code.length); assertTrue("zrtp-peer: sas $code" in serverLog(), "both sides show the same code ($code)\n${serverLog()}")
     }
+    @Test fun aNewlyAddedAccountBecomesTheOneThatDials() {
+        val first = account("7100"); assertEquals(first.id, accounts.selected?.id)
+        val second = account("7101"); assertEquals(second.id, accounts.selected?.id, "the new account is the default")
+        accounts.save(first.copy(label = "renamed"), null); assertEquals(second.id, accounts.selected?.id, "changing an old account does not take the place of the default")
+    }
     // GoClear (switching an encrypted call to unencrypted on purpose), against the same peer, which accepts it
     private fun zs() = engine.zrtp.value.values.firstOrNull()
     @Test fun zrtpWeCanSwitchTheCallToUnencryptedAndTheOtherSideIsTold() {

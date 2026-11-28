@@ -83,7 +83,7 @@ struct AccountEditor: View {
             }
             .listRowBackground(Theme.surface)
             Section {
-                Button { save() } label: { Text("Login").fontWeight(.semibold).frame(maxWidth: .infinity) }
+                Button { save() } label: { Text("Sign in").fontWeight(.semibold).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).tint(Theme.brand).foregroundStyle(Theme.onBrand)
                     .controlSize(.large).disabled(!canLogin)
             }
@@ -142,7 +142,7 @@ struct AccountEditor: View {
             }
             .listRowBackground(Theme.surface)
 
-            Section("Login") {
+            Section("Sign in") {
                 text("Username / extension", $account.username)
                 SecureField("Secret (leave empty to keep)", text: $secret)
                 text("Authentication ID (if different)", $account.authUser)
