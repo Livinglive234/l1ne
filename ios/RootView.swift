@@ -131,8 +131,12 @@ struct RootView: View {
 
 // MARK: Recents
 
+/// What the grouped call list is made from; the list is only built again when this changes.
+private struct RecentsKey: Equatable { var records: [CallRecord]; var search: String; var missedOnly: Bool; var contacts: [Contact] }
+private final class RecentsCache { var key: RecentsKey?; var rows: [CallGroup] = [] }
+
 struct RecentsView: View {
-    @EnvironmentObject var engine: SIPEngine
+    // (this screen does not watch the SIP engine: it only places a call from a tap, and every engine update would redraw the list)
     @EnvironmentObject var store: AccountStore
     @EnvironmentObject var contacts: ContactsStore
     @EnvironmentObject var callLog: CallLogStore
@@ -141,6 +145,13 @@ struct RecentsView: View {
     @State private var detail: PersonTarget?
     @State private var search = ""
     @State private var confirmClear = false
+    @State private var cache = RecentsCache()
+    /// The grouped list, built when the history, the search, the filter or the contacts change, not on every redraw.
+    private var rows: [CallGroup] {
+        let key = RecentsKey(records: callLog.records, search: search, missedOnly: missedOnly, contacts: contacts.contacts)
+        if cache.key != key { cache.rows = CallGroup.group(shown); cache.key = key }
+        return cache.rows
+    }
     private var shown: [CallRecord] {
         let base = missedOnly ? callLog.records.filter { $0.direction == .missed } : callLog.records
         guard !search.isEmpty else { return base }
@@ -154,8 +165,7 @@ struct RecentsView: View {
     }
 
     private var listStack: some View {
-        let rows = CallGroup.group(shown)                // filtered and grouped once per redraw (the empty-state check below reuses it)
-        return AppNavStack {
+        AppNavStack {
             List {
                 ForEach(rows) { g in
                     let r = g.first
@@ -260,7 +270,7 @@ struct RecentsView: View {
 
     private func callBack(_ r: CallRecord) {
         guard let acc = store.dialAccount(r.accountID) else { return }
-        engine.call(r.peer, from: acc.id)
+        SIPEngine.shared.call(r.peer, from: acc.id)
     }
 }
 

@@ -25,7 +25,7 @@ esac
 W="$ROOT/vendor/build/opus-$NAME"; rm -rf "$W" "$OUT"; mkdir -p "$W" "$OUT"; copy_tree "$SRC" "$W/src"
 ( cd "$W/src"
   export PATH="${TC:+$TC/bin:}$PATH"
-  ./configure --host="$HOST" --prefix="$OUT" --disable-shared --enable-static --disable-doc --disable-extra-programs --disable-intrinsics \
+  ./configure --host="$HOST" --prefix="$OUT" --disable-shared --enable-static --disable-doc --disable-extra-programs \
     CC="$CCX" CFLAGS="-O2 -fPIC $CF" ${TC:+AR="$TC/bin/llvm-ar" RANLIB="$TC/bin/llvm-ranlib"} >"$W/configure.log" 2>&1 || { tail -20 "$W/configure.log"; exit 1; }
   make -j"$JOBS" >"$W/make.log" 2>&1 || { tail -30 "$W/make.log"; exit 1; }
   make install >"$W/install.log" 2>&1 || { tail -20 "$W/install.log"; exit 1; } )

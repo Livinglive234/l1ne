@@ -115,13 +115,13 @@ static pj_timer_heap_t *theap(void) { return pjsip_endpt_get_timer_heap(pjsua_ge
 
 /* engine callbacks: all run with t->lock held, so they only record what to do afterwards */
 static void cb_send(void *u, const uint8_t *p, size_t n) { struct zt *t = u; if (t->qn < MAXQ && n <= ZRTP_MAX_PACKET) { memcpy(t->q[t->qn].d, p, n); t->q[t->qn].n = n; t->qn++; } }
-static void cb_keys_rx(void *u, const zrtp_keys *k) { struct zt *t = u; l1srtp_init_ex(&t->rx, k->rx.key, k->key_len, k->rx.salt, k->salt_len, k->tag_len, k->aead); t->have_rx = 1; }
-static void cb_secure(void *u, const zrtp_keys *k) { struct zt *t = u; l1srtp_init_ex(&t->tx, k->tx.key, k->key_len, k->tx.salt, k->salt_len, k->tag_len, k->aead); t->have_tx = 1; t->info.state = 1; t->notify = 1; }
+static void cb_keys_rx(void *u, const zrtp_keys *k) { struct zt *t = u; if (t->have_rx) l1srtp_free(&t->rx); l1srtp_init_ex(&t->rx, k->rx.key, k->key_len, k->rx.salt, k->salt_len, k->tag_len, k->aead); t->have_rx = 1; }
+static void cb_secure(void *u, const zrtp_keys *k) { struct zt *t = u; if (t->have_tx) l1srtp_free(&t->tx); l1srtp_init_ex(&t->tx, k->tx.key, k->key_len, k->tx.salt, k->salt_len, k->tag_len, k->aead); t->have_tx = 1; t->info.state = 1; t->notify = 1; }
 static void cb_sas(void *u, const char *sas, int known, int mismatch, int verified) {
     struct zt *t = u; snprintf(t->info.sas, sizeof t->info.sas, "%s", sas); t->info.known_before = known; t->info.cache_mismatch = mismatch; t->info.verified = verified;
 }
 static void cb_cleared(void *u, int by_us) {            /* the keys are wiped; media stays stopped until the app continues, unless we asked for it */
-    struct zt *t = u; memset(&t->tx, 0, sizeof t->tx); memset(&t->rx, 0, sizeof t->rx); t->have_tx = t->have_rx = 0;
+    struct zt *t = u; if (t->have_tx) l1srtp_free(&t->tx); if (t->have_rx) l1srtp_free(&t->rx); t->have_tx = t->have_rx = 0;
     t->info.state = 3; t->clear_state = by_us ? 2 : 1; t->info.clear_state = t->clear_state; t->info.cleared_by_us = by_us; t->notify = 1;
 }
 static void cb_failed(void *u, zrtp_failure why, int code) { struct zt *t = u; (void)code; t->info.state = 2; t->info.failure = (int)why; t->notify = 1; }
@@ -257,7 +257,7 @@ static pj_status_t zt_simulate_lost(pjmedia_transport *tp, pjmedia_dir dir, unsi
 
 static void zt_on_destroy(void *arg) {
     struct zt *t = arg;
-    zrtp_free(t->z); OPENSSL_cleanse(&t->tx, sizeof t->tx); OPENSSL_cleanse(&t->rx, sizeof t->rx);
+    zrtp_free(t->z); if (t->have_tx) l1srtp_free(&t->tx); if (t->have_rx) l1srtp_free(&t->rx);
     pj_lock_destroy(t->lock); pj_pool_release(t->pool);
 }
 

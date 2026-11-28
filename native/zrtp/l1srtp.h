@@ -14,6 +14,8 @@ typedef struct {
     uint8_t rtcp_enc_key[32], rtcp_salt[14], rtcp_auth_key[20];
     int tag_len;                                             /* SRTP tag: 4 or 10; SRTCP always uses 10 (AEAD: the 16-byte GCM tag) */
     int key_len, aead;                                       /* 16 or 32; AES-GCM instead of AES-CM + HMAC */
+    /* OpenSSL objects built once per call and reused for every packet (building them per packet was most of the cost); freed by l1srtp_free */
+    void *ctr_ctx, *rtcp_ctr_ctx, *gcm_ctx, *rtcp_gcm_ctx, *mac_ctx, *rtcp_mac_ctx; int gcm_dir, rtcp_gcm_dir;
     /* sending: one stream (a new SSRC starts again with rollover counter 0) */
     uint32_t tx_ssrc, tx_roc; uint16_t tx_last_seq; int tx_started; uint32_t srtcp_index;
     /* receiving: replay state per SSRC, for up to 4 streams */
@@ -27,6 +29,9 @@ typedef struct {
 int l1srtp_init(l1srtp_t *c, const uint8_t master_key[16], const uint8_t master_salt[14], int tag_len);
 /* The general form: a 16 or 32-byte master key, a 14-byte master salt (12 for AEAD), and either an HMAC tag length (4 or 10) or aead = 1 (AES-GCM, 16-byte tag). Returns 0, or -1 for sizes it does not do. */
 int l1srtp_init_ex(l1srtp_t *c, const uint8_t *master_key, int key_len, const uint8_t *master_salt, int salt_len, int tag_len, int aead);
+
+/* Releases what l1srtp_init built and wipes the keys. Call it when the context is no longer used (and before l1srtp_init is called on a context that was used). */
+void l1srtp_free(l1srtp_t *c);
 
 /* In place; `cap` is the room in the buffer (the packet grows). Return 0 on success. */
 int l1srtp_protect(l1srtp_t *c, uint8_t *pkt, size_t *len, size_t cap);
