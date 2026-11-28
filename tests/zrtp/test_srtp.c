@@ -82,6 +82,57 @@ int main(void) {
         srtp_dealloc(s);
     }
 #endif
+    /* AES-256 counter mode, and AEAD AES-GCM (RFC 7714) with 128 and 256-bit keys */
+    static const struct { const char *name; int klen, slen, tag, aead; } cfg[] = {
+        { "AES-256-CM / HMAC-SHA1-80", 32, 14, 10, 0 }, { "AES-256-CM / HMAC-SHA1-32", 32, 14, 4, 0 }, { "AEAD AES-128-GCM", 16, 12, 16, 1 }, { "AEAD AES-256-GCM", 32, 12, 16, 1 } };
+    for (unsigned k = 0; k < sizeof cfg / sizeof cfg[0]; k++) {
+        uint8_t key[32], salt[14]; for (int i = 0; i < 32; i++) key[i] = (uint8_t)(0x30 + i * 3); for (int i = 0; i < 14; i++) salt[i] = (uint8_t)(0x90 - i);
+        l1srtp_t tx, rx; CHECK(l1srtp_init_ex(&tx, key, cfg[k].klen, salt, cfg[k].slen, cfg[k].tag, cfg[k].aead) == 0 && l1srtp_init_ex(&rx, key, cfg[k].klen, salt, cfg[k].slen, cfg[k].tag, cfg[k].aead) == 0, "%s: set up", cfg[k].name);
+        uint8_t p[1500], orig[1500]; size_t n = make_packet(p, 1000, 160, 0xDEADBEEF, 160, 0, 0); memcpy(orig, p, n); size_t len = n;
+        CHECK(l1srtp_protect(&tx, p, &len, sizeof p) == 0 && len == n + (size_t)(cfg[k].aead ? 16 : cfg[k].tag) && memcmp(p + 12, orig + 12, 160) != 0, "%s: protect encrypts and adds the tag", cfg[k].name);
+        uint8_t copy[1500]; memcpy(copy, p, len); size_t clen = len;
+        CHECK(l1srtp_unprotect(&rx, p, &len) == 0 && len == n && !memcmp(p, orig, n), "%s: unprotect restores the packet", cfg[k].name);
+        CHECK(l1srtp_unprotect(&rx, copy, &clen) != 0, "%s: a replayed packet is refused", cfg[k].name);
+        make_packet(p, 1001, 320, 0xDEADBEEF, 160, 0, 0); len = n; l1srtp_protect(&tx, p, &len, sizeof p); p[20] ^= 1;
+        CHECK(l1srtp_unprotect(&rx, p, &len) != 0, "%s: a changed packet is refused", cfg[k].name);
+        make_packet(p, 1002, 480, 0xDEADBEEF, 160, 1, 2); len = 12 + 8 + 8 + 160; l1srtp_protect(&tx, p, &len, sizeof p); p[3] ^= 1;
+        CHECK(l1srtp_unprotect(&rx, p, &len) != 0, "%s: a changed header is refused", cfg[k].name);
+        l1srtp_t t2, r2; l1srtp_init_ex(&t2, key, cfg[k].klen, salt, cfg[k].slen, cfg[k].tag, cfg[k].aead); l1srtp_init_ex(&r2, key, cfg[k].klen, salt, cfg[k].slen, cfg[k].tag, cfg[k].aead); int ok = 1;
+        for (uint32_t i = 0; i < 70000 && ok; i++) {
+            uint16_t seq = (uint16_t)(65000 + i); n = make_packet(p, seq, i * 160, 0x1234, 40, i % 3 == 0, i % 2); memcpy(orig, p, n); len = n;
+            if (l1srtp_protect(&t2, p, &len, sizeof p) || l1srtp_unprotect(&r2, p, &len) || len != n || memcmp(p, orig, n)) { ok = 0; printf("   broke at %u\n", i); }
+        }
+        CHECK(ok, "%s: 70000 packets across sequence number rollovers", cfg[k].name);
+        uint8_t r[200] = { 0x81, 200, 0, 6, 0xCA, 0xFE, 0xBA, 0xBE, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 };
+        size_t rl = 28, ro = rl; uint8_t rcopy[200]; memcpy(rcopy, r, rl);
+        CHECK(l1srtp_protect_rtcp(&tx, r, &rl, sizeof r) == 0 && memcmp(r + 8, rcopy + 8, 20) != 0, "%s: SRTCP protect", cfg[k].name);
+        uint8_t rtamper[200]; memcpy(rtamper, r, rl); rtamper[10] ^= 1; size_t tl = rl;
+        CHECK(l1srtp_unprotect_rtcp(&rx, r, &rl) == 0 && rl == ro && !memcmp(r, rcopy, ro), "%s: SRTCP unprotect restores the packet", cfg[k].name);
+        CHECK(l1srtp_unprotect_rtcp(&rx, rtamper, &tl) != 0, "%s: a changed SRTCP packet is refused", cfg[k].name);
+#ifdef WITH_LIBSRTP
+        {
+            srtp_policy_t pol; memset(&pol, 0, sizeof pol);
+            if (cfg[k].aead && cfg[k].klen == 16) { srtp_crypto_policy_set_aes_gcm_128_16_auth(&pol.rtp); srtp_crypto_policy_set_aes_gcm_128_16_auth(&pol.rtcp); }
+            else if (cfg[k].aead) { srtp_crypto_policy_set_aes_gcm_256_16_auth(&pol.rtp); srtp_crypto_policy_set_aes_gcm_256_16_auth(&pol.rtcp); }
+            else { if (cfg[k].tag == 10) srtp_crypto_policy_set_aes_cm_256_hmac_sha1_80(&pol.rtp); else srtp_crypto_policy_set_aes_cm_256_hmac_sha1_32(&pol.rtp); srtp_crypto_policy_set_aes_cm_256_hmac_sha1_80(&pol.rtcp); }
+            uint8_t mkey[46]; memcpy(mkey, key, (size_t)cfg[k].klen); memcpy(mkey + cfg[k].klen, salt, (size_t)cfg[k].slen);
+            pol.ssrc.type = ssrc_any_outbound; pol.key = mkey; pol.window_size = 128;
+            srtp_t sess; CHECK(srtp_create(&sess, &pol) == srtp_err_status_ok, "%s: libsrtp session", cfg[k].name);
+            l1srtp_t t3; l1srtp_init_ex(&t3, key, cfg[k].klen, salt, cfg[k].slen, cfg[k].tag, cfg[k].aead); int same = 1;
+            for (uint32_t i = 0; i < 70000 && same; i++) {
+                uint8_t a[1500], b[1500]; uint16_t seq = (uint16_t)(65000 + i); size_t m = make_packet(a, seq, i * 160, 0x1234, 40 + i % 100, i % 3 == 0, i % 2); memcpy(b, a, m);
+                int la = (int)m; size_t lb = m;
+                if (srtp_protect(sess, a, &la) != srtp_err_status_ok || l1srtp_protect(&t3, b, &lb, sizeof b) != 0 || (size_t)la != lb || memcmp(a, b, lb)) { same = 0; printf("   differs at packet %u\n", i); }
+            }
+            CHECK(same, "%s: 70000 packets are byte-for-byte what libsrtp produces", cfg[k].name);
+            uint8_t q[200] = { 0x81, 200, 0, 6, 0x12, 0x34, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 }, q2[200]; memcpy(q2, q, 28);
+            int ql = 28; size_t ql2 = 28; srtp_protect_rtcp(sess, q, &ql); l1srtp_protect_rtcp(&t3, q2, &ql2, sizeof q2);
+            for (size_t i = 0; i < ql2 && ql == (int)ql2; i++) if (q[i] != q2[i]) { printf("   first difference at byte %zu: libsrtp %02x mine %02x (len %d vs %zu)\n", i, q[i], q2[i], ql, ql2); break; }
+            CHECK((size_t)ql == ql2 && !memcmp(q, q2, ql2), "%s: SRTCP is byte-for-byte what libsrtp produces", cfg[k].name);
+            srtp_dealloc(sess);
+        }
+#endif
+    }
     printf(fails ? "\n%d FAILED\n" : "\nALL PASSED\n", fails);
     return fails ? 1 : 0;
 }

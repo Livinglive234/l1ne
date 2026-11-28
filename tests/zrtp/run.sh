@@ -40,8 +40,8 @@ void srtp_err_reporting_set_level(srtp_err_reporting_level_t l) { (void)l; }
 srtp_err_status_t srtp_err_reporting_init(void) { return srtp_err_status_ok; }
 srtp_err_status_t srtp_install_err_report_handler(srtp_err_report_handler_func_t *h) { (void)h; return srtp_err_status_ok; }
 EOF
-  SRCS=("$S/srtp/srtp.c" "$S"/crypto/cipher/{aes,aes_icm,cipher,cipher_test_cases,null_cipher}.c "$S"/crypto/hash/{auth,auth_test_cases,hmac,null_auth,sha1}.c "$S"/crypto/kernel/{alloc,crypto_kernel,key}.c "$S/crypto/math/datatypes.c" "$S"/crypto/replay/{rdb,rdbx}.c)
-  cc -std=gnu11 -w -DWITH_LIBSRTP -DHAVE_CONFIG_H -I"$OUT/cfg" -I"$S/include" -I"$S/crypto/include" "${SRCS[@]}" "$OUT/err.c" -I"$O/include" native/zrtp/l1srtp.c tests/zrtp/test_srtp.c -L"$O/lib" -lcrypto -o "$OUT/srtp"
+  SRCS=("$S/srtp/srtp.c" "$S"/crypto/cipher/{aes_icm_ossl,aes_gcm_ossl,cipher,cipher_test_cases,null_cipher}.c "$S"/crypto/hash/{auth,auth_test_cases,hmac_ossl,null_auth}.c "$S"/crypto/kernel/{alloc,crypto_kernel,key}.c "$S/crypto/math/datatypes.c" "$S"/crypto/replay/{rdb,rdbx}.c)
+  cc -std=gnu11 -w -DWITH_LIBSRTP -DOPENSSL -DGCM -DHAVE_CONFIG_H -I"$OUT/cfg" -I"$S/include" -I"$S/crypto/include" "${SRCS[@]}" "$OUT/err.c" -I"$O/include" native/zrtp/l1srtp.c tests/zrtp/test_srtp.c -L"$O/lib" -lcrypto -o "$OUT/srtp"
 else
   cc "${CFLAGS[@]}" native/zrtp/l1srtp.c tests/zrtp/test_srtp.c -L"$O/lib" -lcrypto -o "$OUT/srtp"
 fi
