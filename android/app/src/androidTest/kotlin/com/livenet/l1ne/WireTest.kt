@@ -198,8 +198,9 @@ class WireTest {
         com.livenet.l1ne.core.SipLog.clear()          // the log keeps the last 2500 entries; earlier tests would otherwise have pushed this one's lines out
         val a = registered(account("7100")); dial(a, "1001"); waitFor("answered") { onlyCall()?.active == true }
         waitFor("Telecom to offer the speaker") { telecom.routes.value.supported and android.telecom.CallAudioState.ROUTE_SPEAKER != 0 }
+        val wasSpeaker = telecom.routes.value.speaker          // an emulator has no earpiece and starts on the speaker: nothing changes, so nothing is logged
         main { engine.setSpeaker(true) }; waitFor("the speaker is the active route") { telecom.routes.value.speaker }
-        assertTrue(com.livenet.l1ne.core.SipLog.text().contains("[audio]"), "the route changes are in the SIP log")
+        if (!wasSpeaker) assertTrue(com.livenet.l1ne.core.SipLog.text().contains("[audio]"), "the route changes are in the SIP log")
         if (telecom.routes.value.supported and android.telecom.CallAudioState.ROUTE_EARPIECE != 0) {        // an emulator has no earpiece to go back to
             main { engine.setSpeaker(false) }; waitFor("the earpiece is the active route again") { !telecom.routes.value.speaker }
         }
