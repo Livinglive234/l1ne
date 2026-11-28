@@ -368,6 +368,23 @@ final class WireTests: XCTestCase {
         XCTAssertTrue(serverLog().contains("typ relay"), "the offer carries a relayed candidate from the TURN server")
         XCTAssertTrue(serverLog().contains("typ host"), "and still the phone's own address")
     }
+    // ZRTP with ICE on (and TURN, when there is a server): the key exchange rides over the ICE transport, as it must on a PBX with ICE/TURN set up.
+    // The mock peer is not an ICE agent, so the call itself goes to its plain address, but the ICE transport sits under ZRTP and relayed candidates are offered.
+    func testZrtpAgreesKeysWithIceOn() throws {
+        let a = try registered(account("7100", media: .zrtp) { $0.stunServer = "\(host):3478"; $0.iceEnabled = true }); dial(a, "1001"); try waitServer("INVITE 1001")
+        XCTAssertTrue(serverLog().contains("a=ice-ufrag") || serverLog().contains("typ host"), "ICE is on in the offer")
+        try waitFor("ZRTP secure over the ICE transport") { engine.calls.first.flatMap { engine.zrtp[$0.id]?.state } == 1 }
+        try waitServer("zrtp-peer: secure")
+    }
+    func testZrtpAgreesKeysWithIceAndTurnOn() throws {
+        guard let turn = ProcessInfo.processInfo.environment["L1NE_TURN"], !turn.isEmpty else { throw XCTSkip("needs a TURN server: run tests/mock/run-turn-test.sh") }
+        let a = account("7100", media: .zrtp) { $0.stunServer = turn; $0.iceEnabled = true; $0.turnEnabled = true; $0.turnUser = "l1ne" }
+        accounts.save(a, secret: nil, turnSecret: "turnpass")
+        try registered(a); dial(a, "1001"); try waitServer("INVITE 1001", seconds: 15)
+        XCTAssertTrue(serverLog().contains("typ relay"), "the offer carries a relayed candidate")
+        try waitFor("ZRTP secure with TURN on", seconds: 20) { engine.calls.first.flatMap { engine.zrtp[$0.id]?.state } == 1 }
+        try waitServer("zrtp-peer: secure")
+    }
     func testAStunServerIsAskedForThePublicAddress() throws {
         let a = try registered(account("7100") { $0.stunServer = "\(host):3478"; $0.iceEnabled = true }); dial(a, "1001"); try waitServer("INVITE 1001")
         try waitFor("the STUN server to be contacted", seconds: 15) { serverSaw("STUN binding request") }

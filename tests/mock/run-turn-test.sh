@@ -5,7 +5,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 command -v turnserver >/dev/null || { echo "turnserver not found: brew install coturn"; exit 1; }
-turnserver --listening-ip=127.0.0.1 --listening-port=3479 --relay-ip=127.0.0.1 --min-port=49300 --max-port=49400 --realm=l1ne --user=l1ne:turnpass --lt-cred-mech \
+turnserver --listening-ip=127.0.0.1 --listening-port=3479 --relay-ip=127.0.0.1 --min-port=49300 --max-port=49400 --realm=l1ne --user=l1ne:turnpass --lt-cred-mech --allow-loopback-peers \
   --no-tls --no-cli --no-stdout-log --log-file=/tmp/l1ne-turn.log --pidfile=/tmp/l1ne-turn.pid >/dev/null 2>&1 &
 TURN=$!
 trap 'kill "$TURN" 2>/dev/null || true' EXIT

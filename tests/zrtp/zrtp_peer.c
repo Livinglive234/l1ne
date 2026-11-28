@@ -83,7 +83,7 @@ int main(int argc, char **argv) {
             if (n > 0) {
                 if (!have_remote || from.sin_port != remote.sin_port) {
                     if (have_remote) { zrtp_free(z); z = zrtp_new_ex(&cb, zid, 0x70707070u, ZRTP_ALLOW_CLEAR); started = 0; seq = 0; got = 0; have_rx = have_tx = 0; cleared_now = 0; }
-                    remote = from; have_remote = 1;
+                    remote = from; have_remote = 1; printf("zrtp-peer: a caller is sending media (first byte %02x, %zd bytes)\n", buf[0], n); fflush(stdout);
                 }
                 if (!started) { started = 1; zrtp_start(z); }
                 if (zrtp_is_zrtp(buf, (size_t)n)) zrtp_recv(z, buf, (size_t)n);

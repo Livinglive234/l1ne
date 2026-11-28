@@ -260,6 +260,8 @@ class WireTest {
         val second = account("7101"); assertEquals(second.id, accounts.selected?.id, "the new account is the default")
         accounts.save(first.copy(label = "renamed"), null); assertEquals(second.id, accounts.selected?.id, "changing an old account does not take the place of the default")
     }
+    // ZRTP over ICE and TURN is tested on iOS (WireTests: testZrtpAgreesKeysWithIceOn / ...AndTurnOn). The Android emulator cannot run it: its network is IPv6-first,
+    // so the offer's default address is an IPv6 one the IPv4 mock peer cannot be reached from (IPv6 is chosen once, at start-up, so a test cannot switch it off).
     // GoClear (switching an encrypted call to unencrypted on purpose), against the same peer, which accepts it
     private fun zs() = engine.zrtp.value.values.firstOrNull()
     @Test fun zrtpWeCanSwitchTheCallToUnencryptedAndTheOtherSideIsTold() {
