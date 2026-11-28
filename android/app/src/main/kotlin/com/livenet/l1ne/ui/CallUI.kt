@@ -130,7 +130,6 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
                 listOf(if (engine.canMerge) Btn(Icons.Filled.CallMerge, "merge", false, live) { engine.mergeCalls() } else Btn(Icons.Filled.Add, "add call", false, live) { app.pendingDial.value = ""; setMinimized(true)  /* Keypad tab, empty */ }, Btn(if (call.id in held) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (call.id in held) "resume" else "hold", call.id in held, live) { engine.toggleHold(call.id) }, Btn(Icons.Filled.MoreHoriz, "more", false, true) { more = true }))
             rows.forEach { r -> Row(Modifier.fillMaxWidth().padding(bottom = 26.dp * cs()), horizontalArrangement = Arrangement.SpaceEvenly) { r.forEach { RoundBtn(it) } } }
         }
-        engine.waitingCall?.let { w -> WaitingBanner(w, engine) }
         Spacer(Modifier.weight(1f))
         if (call.incoming && !live) Row(Modifier.fillMaxWidth().padding(bottom = 34.dp * cs()), horizontalArrangement = Arrangement.SpaceEvenly) {
             Big(CallDanger, Icons.Filled.CallEnd, "decline") { engine.hangup(call.id) }; Big(CallBrand, Icons.Filled.Call, "accept") { engine.answer(call.id) } }
@@ -149,6 +148,8 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
             } else Column(Modifier.widthIn(max = 520.dp).fillMaxSize().systemBarsPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 header(); Spacer(Modifier.weight(1f)); controls()
             }
+            // call waiting floats over the call screen, so it never pushes the controls off a short window
+            engine.waitingCall?.let { w -> Box(Modifier.widthIn(max = 520.dp).statusBarsPadding().padding(top = 56.dp)) { WaitingBanner(w, engine) } }
         }
     }
 
@@ -321,7 +322,7 @@ private fun DarkSheetBars() {
 @Composable
 private fun WaitingBanner(w: CallInfo, engine: SipEngine) {
     val app = LocalApp.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).background(Color(0x33FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(14.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).background(Color(0xFF2A2F2C), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("${app.contacts.nameFor(w)} is calling", color = CallText, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
