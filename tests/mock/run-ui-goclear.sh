@@ -5,8 +5,8 @@
 # usage: tests/mock/run-ui-goclear.sh [ios|android|both]   (an iPhone simulator and a debug build of each app must already be installed:
 #   ios: xcodebuild build -derivedDataPath /tmp/l1ne-dd, simctl install;  android: ./gradlew :app:installDebug)
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"; O="$(brew --prefix openssl)"; WHICH="${1:-both}"
-cc -std=gnu11 -I"$O/include" "$HERE/../../native/zrtp/zrtp.c" "$HERE/../../native/zrtp/l1srtp.c" "$HERE/../zrtp/zrtp_peer.c" -L"$O/lib" -lcrypto -lm -o /tmp/l1ne-zrtp-peer
+HERE="$(cd "$(dirname "$0")" && pwd)"; WHICH="${1:-both}"
+"$HERE/../zrtp/build-peer.sh"
 pkill -f l1ne-zrtp-peer 2>/dev/null || true
 trap 'pkill -f l1ne-zrtp-peer 2>/dev/null || true; kill $PBX 2>/dev/null || true' EXIT
 python3 "$HERE/pbx.py" --zrtp-peer /tmp/l1ne-zrtp-peer > /tmp/l1ne-pbx.log 2>&1 & PBX=$!; sleep 1

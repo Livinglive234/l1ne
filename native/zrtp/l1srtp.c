@@ -2,6 +2,8 @@
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <openssl/core_names.h>
+#include <openssl/params.h>
 #include <string.h>
 
 #define RTCP_TAG 10
@@ -12,10 +14,13 @@ static void ctr(const uint8_t *key, int klen, const uint8_t iv[16], const uint8_
     EVP_CIPHER_CTX_free(c);
 }
 
+/* HMAC-SHA1 of a || b. The algorithm is fetched from OpenSSL once (a fetch for every packet was the costly part), and the two parts are fed in as they are. */
 static void hmac_sha1(const uint8_t *key, size_t kl, const uint8_t *a, size_t an, const uint8_t *b, size_t bn, uint8_t out[20]) {
-    uint8_t buf[2048]; size_t ol = 0; if (an + bn > sizeof buf) { memset(out, 0, 20); return; }
-    memcpy(buf, a, an); memcpy(buf + an, b, bn);
-    EVP_Q_mac(NULL, "HMAC", NULL, "SHA1", NULL, key, kl, buf, an + bn, out, 20, &ol);
+    static EVP_MAC *mac; if (!mac) mac = EVP_MAC_fetch(NULL, "HMAC", NULL);
+    static OSSL_PARAM params[2]; static int ready; if (!ready) { params[0] = OSSL_PARAM_construct_utf8_string("digest", (char *)"SHA1", 0); params[1] = OSSL_PARAM_construct_end(); ready = 1; }
+    EVP_MAC_CTX *c = mac ? EVP_MAC_CTX_new(mac) : NULL; size_t ol = 0; memset(out, 0, 20);
+    if (c && EVP_MAC_init(c, key, kl, params) == 1) { EVP_MAC_update(c, a, an); if (bn) EVP_MAC_update(c, b, bn); EVP_MAC_final(c, out, &ol, 20); }
+    EVP_MAC_CTX_free(c);
 }
 
 /* RFC 3711 4.3.1: the key stream for label `label` is AES-CM under the master key with IV = (key_id XOR master_salt) * 2^16, key_id = label || 0 (48 bits). */

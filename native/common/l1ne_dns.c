@@ -11,22 +11,27 @@
 
 #define MAXNS 4
 
+/* One list entry: "ip", "ip:port", "[ipv6]" or "[ipv6]:port" (a bare IPv6 address has several colons and no port). Returns 1 and fills host and port, or 0 for nonsense. */
+static int parse_server(const char *tok, size_t len, char host[80], unsigned *port) {
+    char t[80]; if (len == 0 || len >= sizeof t) return 0;
+    memcpy(t, tok, len); t[len] = 0; *port = 53;
+    char *colon = strchr(t, ':');
+    if (t[0] == '[') { char *r = strchr(t, ']'); if (!r) return 0; *r = 0; memmove(t, t + 1, (size_t)(r - t)); if (r[1] == ':') *port = (unsigned)atoi(r + 2); }
+    else if (colon && colon == strrchr(t, ':')) { *colon = 0; *port = (unsigned)atoi(colon + 1); }
+    if (!t[0] || *port == 0 || *port > 65535) return 0;
+    snprintf(host, 80, "%s", t); return 1;
+}
+
 int l1ne_dns_set(const char *servers) {
     if (!servers || !*servers) return 0;
     pjsip_endpoint *ep = pjsua_get_pjsip_endpt(); if (!ep) return -1;
     char buf[MAXNS][80]; pj_str_t ns[MAXNS]; pj_uint16_t ports[MAXNS]; int n = 0;
-    const char *p = servers;
-    while (*p && n < MAXNS) {
+    for (const char *p = servers; *p && n < MAXNS; ) {
         while (*p == ' ' || *p == ',') p++;
         const char *e = p; while (*e && *e != ',') e++;
         size_t len = (size_t)(e - p); while (len && p[len - 1] == ' ') len--;
-        if (len > 0 && len < sizeof buf[0]) {
-            char tmp[80]; memcpy(tmp, p, len); tmp[len] = 0; unsigned port = 53; char host[80];
-            if (tmp[0] == '[') { char *r = strchr(tmp, ']'); if (r) { *r = 0; snprintf(host, sizeof host, "%s", tmp + 1); if (r[1] == ':') port = (unsigned)atoi(r + 2); } else host[0] = 0; }
-            else if (strchr(tmp, ':') && strchr(tmp, ':') == strrchr(tmp, ':')) { char *c = strchr(tmp, ':'); *c = 0; snprintf(host, sizeof host, "%s", tmp); port = (unsigned)atoi(c + 1); }     /* "ip:port" (a bare IPv6 address has several colons) */
-            else snprintf(host, sizeof host, "%s", tmp);
-            if (host[0] && port > 0 && port < 65536) { snprintf(buf[n], sizeof buf[n], "%s", host); ns[n] = pj_str(buf[n]); ports[n] = (pj_uint16_t)port; n++; }
-        }
+        unsigned port;
+        if (parse_server(p, len, buf[n], &port)) { ns[n] = pj_str(buf[n]); ports[n] = (pj_uint16_t)port; n++; }
         p = e;
     }
     if (n == 0) return 0;

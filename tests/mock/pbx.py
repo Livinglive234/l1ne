@@ -70,7 +70,9 @@ def user_of(uri):
     m = re.search(r"sips?:([^@;>]+)", uri); return m.group(1) if m else ""
 def contact(host, proto="tcp"): return f"Contact: <sip:pbx@{host}:{args.sip_port};transport={proto}>"
 
-def mport(callee): return 40001 if callee == "1007" else 40003 if callee in ("1008", "1009") else 40000
+# the media peers that --zrtp-peer starts: extension -> (port, mode); every other extension reaches the ZRTP peer on 40000
+PEERS = {"1007": (40001, "plain"), "1008": (40003, "asterisk"), "1009": (40003, "asterisk")}
+def mport(callee): return PEERS.get(callee, (40000, ""))[0]
 
 def sdp_answer(offer, host, port=40000, opus=False):
     m = re.search(r"^m=audio (\d+) (\S+) (.*)$", offer, re.M)
@@ -137,10 +139,11 @@ async def process(text, send, host, proto):
     elif method == "OPTIONS": await send(reply(200, "OK", hs, vias))
     elif method == "INVITE":
         callee = user_of(ruri); cid = hs["call-id"]; first = cid not in dialogs
+        ans = sdp_answer(body, host, mport(callee), callee == "1010")          # what this extension answers with (the same for every answer in the call)
         if not first:   # re-INVITE: hold or resume
             offer_dir = next((x for x in ("sendonly", "inactive", "recvonly", "sendrecv") if f"a={x}" in body), "sendrecv")
             log("re-INVITE", f"dir={offer_dir}", "(hold)" if offer_dir in ("sendonly", "inactive") else "(resume)")
-            await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee), callee == "1010"))); return
+            await send(reply(200, "OK", hs, vias, [contact(host, proto)], ans)); return
         dialogs[cid] = {"callee": callee, "target": ruri}
         log("INVITE", callee, "|", media_summary(body))
         for l in body.splitlines():
@@ -151,17 +154,18 @@ async def process(text, send, host, proto):
         elif callee == "1006": log("-> 603 Decline"); await send(reply(603, "Decline", hs, vias))
         elif callee == "1004": log("-> 180 (ringing forever)"); await send(reply(180, "Ringing", hs, vias, [contact(host, proto)]))
         elif callee == "1003":
-            log("-> 183 early media"); await send(reply(183, "Session Progress", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee), callee == "1010")))
-            await asyncio.sleep(1.2); log("-> 200 OK (after early media)"); await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee), callee == "1010")))
+            log("-> 183 early media"); await send(reply(183, "Session Progress", hs, vias, [contact(host, proto)], ans))
+            await asyncio.sleep(1.2); log("-> 200 OK (after early media)"); await send(reply(200, "OK", hs, vias, [contact(host, proto)], ans))
         else:
             await send(reply(180, "Ringing", hs, vias, [contact(host, proto)])); await asyncio.sleep(0.4)
-            log("-> 200 OK"); await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee), callee == "1010")))
+            log("-> 200 OK"); await send(reply(200, "OK", hs, vias, [contact(host, proto)], ans))
             if callee == "1009":          # direct media: once answered, tell the phone to send to the other phone itself
                 async def direct(offer=body, c=hs.get("contact", ""), frm=hs["to"] + ";tag=" + TAG, to=hs["from"], call=cid, h=host):
                     await asyncio.sleep(1.5); log("-> re-INVITE to phone (direct media: media now goes to the other phone)")
                     dialogs[call] = {"callee": "1009", "ours": True, "target": uri_of(c), "from": frm}
+                    sd = sdp_answer(offer, h, 40000)
                     await send(f"INVITE {uri_of(c)} SIP/2.0\r\nVia: SIP/2.0/{proto.upper()} {h}:{args.sip_port};branch=z9hG4bK-{uuid.uuid4().hex[:10]}\r\nMax-Forwards: 70\r\nFrom: {frm}\r\nTo: {to}\r\n"
-                               f"Call-ID: {call}\r\nCSeq: 7001 INVITE\r\n{contact(h, proto)}\r\nContent-Type: application/sdp\r\nContent-Length: {len(sdp_answer(offer, h, 40000).encode())}\r\n\r\n" + sdp_answer(offer, h, 40000))
+                               f"Call-ID: {call}\r\nCSeq: 7001 INVITE\r\n{contact(h, proto)}\r\nContent-Type: application/sdp\r\nContent-Length: {len(sd.encode())}\r\n\r\n" + sd)
                 asyncio.create_task(direct())
     elif method == "ACK": log("ACK")
     elif method == "BYE": log("BYE"); dialogs.pop(hs["call-id"], None); await send(reply(200, "OK", hs, vias))
@@ -300,8 +304,8 @@ async def main():
     await loop.create_datagram_endpoint(Dns, local_addr=(args.host, args.dns_port))
     await asyncio.start_server(http, args.host, args.http_port)
     if args.zrtp_peer:                                   # a media peer that speaks ZRTP on 40000; what it prints goes into the log
-        for port, mode in (("40000", ""), ("40001", "plain"), ("40003", "asterisk")):         # 40001 is 1007's media: a peer with no ZRTP that answers in the clear with a higher tone
-            proc = await asyncio.create_subprocess_exec(*[a for a in (args.zrtp_peer, port, mode) if a], stdout=asyncio.subprocess.PIPE)
+        for port, mode in [(40000, "")] + sorted(set(PEERS.values())):         # 40001 is 1007's media: a peer with no ZRTP that answers in the clear with a higher tone
+            proc = await asyncio.create_subprocess_exec(*[a for a in (args.zrtp_peer, str(port), mode) if a], stdout=asyncio.subprocess.PIPE)
             async def pump(pr=proc):
                 while (line := await pr.stdout.readline()): log(line.decode().strip())
             asyncio.create_task(pump())

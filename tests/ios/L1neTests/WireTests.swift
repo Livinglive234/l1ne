@@ -455,9 +455,7 @@ final class WireTests: XCTestCase {
         engine.hangupAll(); try waitFor("the first call to end") { engine.calls.isEmpty }
         dial(a, "1010"); try waitServer("INVITE 1010"); try waitFor("the call to be answered") { engine.calls.first?.connected == true }
         guard let id = engine.calls.first?.id else { return XCTFail("no call") }
-        var si = pjsua_stream_info(); XCTAssertEqual(pjsua_call_get_stream_info(id, 0, &si), 0)
-        let n = si.info.aud.fmt.encoding_name
-        let name = n.ptr.map { String(decoding: UnsafeBufferPointer(start: UnsafeRawPointer($0).assumingMemoryBound(to: UInt8.self), count: Int(n.slen)), as: UTF8.self) } ?? ""
+        var buf = [CChar](repeating: 0, count: 32); l1ne_call_codec_name(id, &buf, buf.count); let name = String(cString: buf)
         XCTAssertEqual(name.lowercased(), "opus", "the PBX chose Opus and the call uses it")
     }
     func testADisabledCodecIsNotOffered() throws {

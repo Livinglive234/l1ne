@@ -30,11 +30,10 @@ static void emit(const char *type, int a, int b, const char *s1, const char *s2)
 }
 static void cstr(pj_str_t s, char *out, size_t n) { size_t l = s.slen < (pj_ssize_t)n - 1 ? (size_t)s.slen : n - 1; memcpy(out, s.ptr, l); out[l] = 0; }
 static pj_str_t pjdup(const char *c) { pj_str_t o; pj_strdup2_with_null(g_pool, &o, c); return o; }
-/* A call id from the app can be stale (the call just ended) or never was one. PJSIP checks ids with an assertion, so every call-taking function asks first and does nothing for an id that is not a live call. */
-static int live(int call) { return call >= 0 && call < (int)pjsua_call_get_max_count() && pjsua_call_is_active(call); }
 static void reg_thread(void) { if (!pj_thread_is_registered()) { static pj_thread_desc d[8]; static int i; pj_thread_t *t; pj_thread_register("jni", d[i++ % 8], &t); } }
 
 #include "l1ne_autoanswer.h"
+#include "l1ne_call.h"
 #include "l1ne_conference.h"
 #include "l1ne_opus.h"
 #include "l1ne_dns.h"
@@ -187,14 +186,14 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nCall(JNIEnv *env, jclas
     pj_status_t st = pjsua_call_make_call(acc, &uri, &cs, NULL, NULL, &id);
     (*env)->ReleaseStringUTFChars(env, juri, u); return st == PJ_SUCCESS ? id : -1;
 }
-JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nAnswer(JNIEnv *e, jclass c, jint call, jint code) { (void)e; (void)c; reg_thread(); if (!live(call)) return; pjsua_call_answer(call, code, NULL, NULL); }
-JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nHangup(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); if (!live(call)) return; pjsua_call_hangup(call, 0, NULL, NULL); }
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nAnswer(JNIEnv *e, jclass c, jint call, jint code) { (void)e; (void)c; reg_thread(); if (!l1ne_call_live(call)) return; pjsua_call_answer(call, code, NULL, NULL); }
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nHangup(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); if (!l1ne_call_live(call)) return; pjsua_call_hangup(call, 0, NULL, NULL); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nHangupAll(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); pjsua_call_hangup_all(); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nDtmf(JNIEnv *env, jclass c, jint call, jstring d) {
-    (void)c; reg_thread(); if (!live(call)) return; const char *s = (*env)->GetStringUTFChars(env, d, NULL); pj_str_t p = pj_str((char *)s); pjsua_call_dial_dtmf(call, &p); (*env)->ReleaseStringUTFChars(env, d, s);
+    (void)c; reg_thread(); if (!l1ne_call_live(call)) return; const char *s = (*env)->GetStringUTFChars(env, d, NULL); pj_str_t p = pj_str((char *)s); pjsua_call_dial_dtmf(call, &p); (*env)->ReleaseStringUTFChars(env, d, s);
 }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nMute(JNIEnv *e, jclass c, jint call, jboolean on) {
-    (void)e; (void)c; reg_thread(); if (!live(call)) return; pjsua_call_info ci; if (pjsua_call_get_info(call, &ci) != 0 || ci.conf_slot < 0) return;
+    (void)e; (void)c; reg_thread(); if (!l1ne_call_live(call)) return; pjsua_call_info ci; if (pjsua_call_get_info(call, &ci) != 0 || ci.conf_slot < 0) return;
     if (call >= 0 && call < PJSUA_MAX_CALLS) g_muted[call] = on;
     if (on) pjsua_conf_disconnect(0, ci.conf_slot); else pjsua_conf_connect(0, ci.conf_slot);
 }
@@ -217,7 +216,7 @@ JNIEXPORT jintArray JNICALL Java_com_livenet_l1ne_sip_Native_nConfMembers(JNIEnv
 }
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nConfConnected(JNIEnv *e, jclass c, jint a, jint b) { (void)e; (void)c; reg_thread(); return l1ne_conf_is_connected(a, b) ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nHold(JNIEnv *e, jclass c, jint call, jboolean on) {
-    (void)e; (void)c; reg_thread(); if (!live(call)) return JNI_FALSE; return (on ? pjsua_call_set_hold(call, NULL) : pjsua_call_reinvite(call, PJSUA_CALL_UNHOLD, NULL)) == PJ_SUCCESS;
+    (void)e; (void)c; reg_thread(); if (!l1ne_call_live(call)) return JNI_FALSE; return (on ? pjsua_call_set_hold(call, NULL) : pjsua_call_reinvite(call, PJSUA_CALL_UNHOLD, NULL)) == PJ_SUCCESS;
 }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nRefreshReg(JNIEnv *e, jclass c, jint acc) { (void)e; (void)c; reg_thread(); if (acc >= 0 && acc < PJSUA_MAX_ACC && pjsua_acc_is_valid(acc)) pjsua_acc_set_registration(acc, PJ_TRUE); }
 JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nDnsSet(JNIEnv *env, jclass c, jstring js) {
@@ -237,9 +236,7 @@ JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nVersion(JNIEnv *env,
 
 /* the codec a call is using ("opus", "PCMU"…), or "" (tests and diagnostics) */
 JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nCodecName(JNIEnv *env, jclass c, jint call) {
-    (void)c; reg_thread(); char out[32] = ""; pjsua_stream_info si;
-    if (live(call) && pjsua_call_get_stream_info(call, 0, &si) == PJ_SUCCESS && si.type == PJMEDIA_TYPE_AUDIO) cstr(si.info.aud.fmt.encoding_name, out, sizeof out);
-    return (*env)->NewStringUTF(env, out);
+    (void)c; reg_thread(); char out[32]; l1ne_call_codec_name(call, out, sizeof out); return (*env)->NewStringUTF(env, out);
 }
 /* codecs: "id|priority\n" lines */
 JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nCodecs(JNIEnv *env, jclass c) {
@@ -255,7 +252,7 @@ static pjsua_recorder_id g_rec[PJSUA_MAX_CALLS + 4];
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nRecord(JNIEnv *env, jclass c, jint call, jstring jpath, jboolean on) {
     (void)c; reg_thread(); if (call < 0) return JNI_FALSE; int k = call % (PJSUA_MAX_CALLS + 4);
     if (!on) { if (g_rec[k] > 0) { pjsua_recorder_destroy(g_rec[k] - 1); g_rec[k] = 0; } return JNI_TRUE; }
-    if (!live(call)) return JNI_FALSE; pjsua_call_info ci; if (pjsua_call_get_info(call, &ci) != 0 || ci.conf_slot < 0) return JNI_FALSE;
+    if (!l1ne_call_live(call)) return JNI_FALSE; pjsua_call_info ci; if (pjsua_call_get_info(call, &ci) != 0 || ci.conf_slot < 0) return JNI_FALSE;
     const char *p = (*env)->GetStringUTFChars(env, jpath, NULL); pj_str_t f = pj_str((char *)p); pjsua_recorder_id r = -1;
     pj_status_t st = pjsua_recorder_create(&f, 0, NULL, 0, 0, &r); (*env)->ReleaseStringUTFChars(env, jpath, p);
     if (st != PJ_SUCCESS) return JNI_FALSE;
@@ -265,15 +262,15 @@ JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nRecord(JNIEnv *env,
 }
 /* Attended transfer: tells the person on hold (call) to replace our call to the new person (dest) with their own. */
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nXferReplaces(JNIEnv *env, jclass c, jint call, jint dest) {
-    (void)env; (void)c; reg_thread(); if (!live(call) || !live(dest)) return JNI_FALSE; return pjsua_call_xfer_replaces(call, dest, 0, NULL) == PJ_SUCCESS;
+    (void)env; (void)c; reg_thread(); if (!l1ne_call_live(call) || !l1ne_call_live(dest)) return JNI_FALSE; return pjsua_call_xfer_replaces(call, dest, 0, NULL) == PJ_SUCCESS;
 }
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nXfer(JNIEnv *env, jclass c, jint call, jstring jdest) {
-    (void)c; reg_thread(); if (!live(call)) return JNI_FALSE; const char *d = (*env)->GetStringUTFChars(env, jdest, NULL); pj_str_t dest = pj_str((char *)d);
+    (void)c; reg_thread(); if (!l1ne_call_live(call)) return JNI_FALSE; const char *d = (*env)->GetStringUTFChars(env, jdest, NULL); pj_str_t dest = pj_str((char *)d);
     pj_status_t st = pjsua_call_xfer(call, &dest, NULL); (*env)->ReleaseStringUTFChars(env, jdest, d); return st == PJ_SUCCESS;
 }
 /* "lossPackets|rxPackets|rttMs|jitterMs|srtp|dtls" */
 JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nStats(JNIEnv *env, jclass cls, jint call) {
-    (void)cls; reg_thread(); if (!live(call)) return (*env)->NewStringUTF(env, ""); pjsua_stream_stat st; pjsua_stream_info si; char out[256]; out[0] = 0;
+    (void)cls; reg_thread(); if (!l1ne_call_live(call)) return (*env)->NewStringUTF(env, ""); pjsua_stream_stat st; pjsua_stream_info si; char out[256]; out[0] = 0;
     int srtp = 0, dtls = 0, zrtp = 0; l1ne_zrtp_info zi; if (l1ne_zrtp_call_info(call, &zi) && zi.state == 1) zrtp = 1;
     if (pjsua_call_get_stream_info(call, 0, &si) == PJ_SUCCESS && si.type == PJMEDIA_TYPE_AUDIO) {
         srtp = (si.info.aud.proto & PJMEDIA_TP_PROFILE_SRTP) != 0; dtls = (si.info.aud.proto & PJMEDIA_TP_PROTO_DTLS) != 0; }

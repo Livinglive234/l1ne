@@ -6,8 +6,8 @@
 # usage: tests/mock/run-zrtp-demo.sh [lan-address]
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$HERE/../.."
-O="$(brew --prefix openssl)"; IP="${1:-$(ipconfig getifaddr en0 || ipconfig getifaddr en1)}"
-cc -std=gnu11 -I"$O/include" "$ROOT/native/zrtp/zrtp.c" "$ROOT/native/zrtp/l1srtp.c" "$ROOT/tests/zrtp/zrtp_peer.c" -L"$O/lib" -lcrypto -lm -o /tmp/l1ne-zrtp-peer
+IP="${1:-$(ipconfig getifaddr en0 || ipconfig getifaddr en1)}"
+"$HERE/../zrtp/build-peer.sh"
 pkill -f l1ne-zrtp-peer 2>/dev/null || true
 trap 'pkill -f l1ne-zrtp-peer 2>/dev/null || true; kill $PBX 2>/dev/null || true' EXIT
 python3 "$HERE/pbx.py" --zrtp-peer /tmp/l1ne-zrtp-peer > /tmp/l1ne-pbx.log 2>&1 & PBX=$!

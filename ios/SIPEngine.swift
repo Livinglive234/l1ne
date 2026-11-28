@@ -537,7 +537,7 @@ final class SIPEngine: ObservableObject {
     }
 
     /// A call id can be stale (the call just ended). PJSIP checks ids with an assertion, so everything that takes one asks first and does nothing for an id that is not a live call.
-    private func live(_ id: Int32) -> Bool { id >= 0 && Int(id) < Int(pjsua_call_get_max_count()) && pjsua_call_is_active(id) != 0 }
+    private func live(_ id: Int32) -> Bool { l1ne_call_live(id) != 0 }
 
     func answer(_ id: Int32) {
         guard live(id) else { return }

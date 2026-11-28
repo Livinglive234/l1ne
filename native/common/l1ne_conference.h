@@ -12,8 +12,6 @@ extern "C" {
 
 /* The calls in the conference (call ids). Fewer than two clears it. Call l1ne_conf_apply() once their media is active. */
 void l1ne_conf_set(const int *calls, int n);
-int l1ne_conf_count(void);
-int l1ne_conf_has(int call);
 /* The members, in the order they joined; returns how many. */
 int l1ne_conf_members(int out[L1NE_CONF_MAX]);
 /* A member left (hung up, or held out): its connections to the others are cut. With one member left the conference is over. Returns 1 when the conference is gone. */
