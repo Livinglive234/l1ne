@@ -274,7 +274,6 @@ class WireTest {
     }
     // ---- conference calls and call waiting ----
     private fun twoCalls(): Triple<Account, Int, Int> {
-        com.livenet.l1ne.sip.Native.nNullSound()          // the bridge only processes connections on the sound device's clock; this gives it one
         val a = registered(account("7100")); dial(a, "1001"); waitFor("the first call to be answered") { engine.calls.value.firstOrNull()?.active == true }
         val first = engine.calls.value[0].id
         dial(a, "1001"); waitFor("the second call to be answered") { engine.calls.value.size == 2 && engine.calls.value.all { it.active } }
@@ -411,8 +410,8 @@ class WireTest {
     }
     // SRV records: a server named without a port is looked up with SRV first (its answer gives the real host and port), then by its plain address
     private fun withMockDns(body: () -> Unit) {
-        http("/dns?ip=$host"); engine.dnsOverride = "$host:5354"; main { engine.applyDns() }
-        try { body() } finally { engine.dnsOverride = null; main { engine.applyDns() } }
+        http("/dns?ip=$host"); com.livenet.l1ne.sip.Native.nDnsSet("$host:5354")          // the mock PBX's DNS server
+        try { body() } finally { main { engine.applyDns() } }                                // back to the network's own
     }
     @Test fun aServerNameWithTheUsualPortIsFoundThroughItsSrvRecord() = withMockDns {
         val a = account("7100") { it.copy(domain = "mock-srv.test") }

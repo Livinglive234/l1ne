@@ -429,8 +429,8 @@ final class WireTests: XCTestCase {
     }
     // SRV records: a server named without a port is looked up with SRV first (its answer gives the real host and port), then by its plain address
     private func withMockDNS(_ body: () throws -> Void) rethrows {
-        _ = http("/dns?ip=\(host)"); engine.dnsOverride = "\(host):5354"; engine.applyDNS()
-        defer { engine.dnsOverride = nil; engine.applyDNS() }
+        _ = http("/dns?ip=\(host)"); _ = l1ne_dns_set("\(host):5354")          // the mock PBX's DNS server
+        defer { engine.applyDNS() }                                              // back to the phone's own
         try body()
     }
     func testAServerNameWithTheUsualPortIsFoundThroughItsSrvRecord() throws {

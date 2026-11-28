@@ -99,13 +99,12 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
                 if (type == "incoming" && started) Native.nAnswer(a, if (settings.allowOutgoingEarlyMedia) 183 else 180)
                 _calls.value = if (ci.ended) _calls.value.filter { it.id != a } else if (old == null) _calls.value + ci else _calls.value.map { if (it.id == a) ci.copy(accountID = old.accountID) else it }
                 if (ci.active && old?.active != true && settings.autoRecord) toggleRecord(a)
-                if (ci.active && old?.active != true && muteWhenActive.remove(a)) setMuted(a, true)          // auto-answered with the microphone off
                 if (type == "incoming" && f.getOrNull(6) == "1") maybeAutoAnswer(a)
                 updateAudio(); updateRingback()
                 if (ci.ended) {
                     val zrtpEnded = zrtp.value[a]; val encEnded = encryption.value[a]
-                    Native.nConfRemove(a); syncConference()          // a member left: the others carry on, and with one left it is an ordinary call again
-                    muted.value -= a; held.value -= a; zrtp.value -= a; encryption.value -= a; autoAnswered.value -= a; muteWhenActive.remove(a)          // a finished call leaves nothing behind (call ids are reused, so the next call would start with its label)
+                    Native.nCallGone(a); syncConference()          // a member left: the others carry on, and with one left it is an ordinary call again
+                    held.value -= a; zrtp.value -= a; encryption.value -= a; autoAnswered.value -= a          // a finished call leaves nothing behind (call ids are reused, so the next call would start with its label)
                     val mine = old ?: ci; val byYou = a in userEnded; userEnded.remove(a)
                     val dir = when { !mine.incoming -> com.livenet.l1ne.data.Direction.OUTGOING
                         ci.connectedSecs > 0 || byYou -> com.livenet.l1ne.data.Direction.INCOMING
@@ -185,14 +184,13 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
             if (pj != null) { setReg(a.id, "Registering…"); Native.nRefreshReg(pj) } else register(a)
         }
     }
-    /** DNS servers for SIP name lookups (A, AAAA and SRV): the active network's own, unless [dnsOverride] names others (tests). */
-    var dnsOverride: String? = null
+    /** DNS servers for SIP name lookups (A, AAAA and SRV): the active network's own. */
     fun applyDns() {
         val own = runCatching {
             val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
             cm.getLinkProperties(cm.activeNetwork)?.dnsServers.orEmpty().mapNotNull { it.hostAddress?.substringBefore('%') }.filter { !it.startsWith("fe80") }.joinToString(",")
         }.getOrDefault("")
-        Native.nDnsSet(dnsOverride ?: own)
+        Native.nDnsSet(own)
     }
     fun registerAll() = store.accounts.value.forEach { register(it) }
     /** Registers the accounts that are not registered with PJSIP yet and leaves the rest alone. Starting the service or the activity must use this,
@@ -241,7 +239,6 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
     fun dtmf(id: Int, d: String) = Native.nDtmf(id, d)
     /** Calls this phone answered by itself (an intercom or page), and whether its microphone was turned on for them. See Account.autoAnswer. */
     val autoAnswered = MutableStateFlow<Map<Int, Boolean>>(emptyMap())
-    private val muteWhenActive = HashSet<Int>()
 
     /** The INVITE asks to be answered automatically. Only when the account allows it for this caller, and never over another call (answering would put it on hold). */
     private fun maybeAutoAnswer(id: Int) {
@@ -253,19 +250,17 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         main.postDelayed({
             if (_calls.value.none { it.id == id && !it.active && !it.ended }) return@postDelayed
             autoAnswered.value = autoAnswered.value + (id to acc.autoAnswerMic)
-            if (!acc.autoAnswerMic) muteWhenActive.add(id)
+            if (!acc.autoAnswerMic) { Native.nMute(id, true); syncMuted() }          // remembered by the native layer, so it is already muted when the media comes up
             answer(id); CallNotifications.showAnswered(app, id, contactName(c))
             showNotice("Auto-answered a call from ${contactName(c)}. Your microphone is ${if (acc.autoAnswerMic) "ON: they can hear you" else "off: you can hear them, they cannot hear you"}.")
         }, 400)
     }
 
     /** The mute button on a headset or the system call UI: make the call match it. */
-    fun setMuted(id: Int, on: Boolean) { if ((id in muted.value) != on) toggleMute(id) }
-    fun toggleMute(id: Int) {
-        val on = id !in muted.value
-        if (id in conference.value) { Native.nConfMute(on); muted.value = if (on) muted.value + conference.value else muted.value - conference.value.toSet(); return }          // the microphone is off or on for the whole conference
-        Native.nMute(id, on); muted.value = if (on) muted.value + id else muted.value - id
-    }
+    fun setMuted(id: Int, on: Boolean) { if (Native.nMuted(id) != on) toggleMute(id) }
+    /** Mute is kept by the native layer (it holds across hold and resume, and covers a whole conference); [muted] mirrors it for the screens. */
+    fun toggleMute(id: Int) { Native.nMute(id, !Native.nMuted(id)); syncMuted() }
+    private fun syncMuted() { muted.value = _calls.value.map { it.id }.filter { Native.nMuted(it) }.toSet() }
     private val holdWanted = HashMap<Int, Boolean>()          // what the last tap on hold / resume asked for, until PJSIP has done it
     fun toggleHold(id: Int) {
         val on = !(holdWanted[id] ?: (id in held.value))
@@ -287,6 +282,12 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
     }
     /** An incoming call while another call is going on: hold the current call and accept, end it and accept, or decline. */
     val waitingCall: CallInfo? get() = if (_calls.value.any { it.active }) _calls.value.firstOrNull { it.incoming && !it.active } else null
+    /** The system (Telecom) asks to put a call on hold, as it does whenever another call becomes live. A merged conference is live as a whole, so for its members the request is ignored
+     *  (and Telecom told they are still active) unless another call has taken over. */
+    fun holdRequestedBySystem(id: Int) {
+        val takenOver = _calls.value.any { it.active && it.id !in conference.value && it.id !in held.value }
+        if (id in conference.value && !takenOver) telecom?.held(id, false) else if (id !in held.value) toggleHold(id)
+    }
     /** "End & accept": the live call ends, the waiting one is answered. */
     fun answerEndingCurrent(id: Int) { _calls.value.firstOrNull { it.active && it.id != id }?.let { hangup(it.id) }; answer(id) }
 

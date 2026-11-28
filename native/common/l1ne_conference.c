@@ -26,7 +26,7 @@ void l1ne_conf_set(const int *calls, int n) {
 }
 int l1ne_conf_members(int out[L1NE_CONF_MAX]) { LOCK(); int n = g_n; for (int i = 0; i < n; i++) out[i] = g_members[i]; UNLOCK(); return n; }
 
-int l1ne_conf_remove(int call) {
+static int conf_remove(int call) {
     LOCK();
     int at = -1; for (int i = 0; i < g_n; i++) if (g_members[i] == call) at = i;
     if (at < 0) { UNLOCK(); return 0; }
@@ -44,9 +44,33 @@ void l1ne_conf_apply(void) {
     for (int a = 0; a < n; a++) if (s[a] >= 0) for (int b = 0; b < n; b++) if (b != a && s[b] >= 0) pjsua_conf_connect(s[a], s[b]);
 }
 
-void l1ne_conf_mute(int on) {
-    int m[L1NE_CONF_MAX], n = l1ne_conf_members(m);
-    for (int i = 0; i < n; i++) { int s = slot(m[i]); if (s < 0) continue; if (on) pjsua_conf_disconnect(0, s); else pjsua_conf_connect(0, s); }
+#define MUTE_MAX 16
+static volatile unsigned char g_muted[MUTE_MAX];
+int l1ne_mute_get(int call) { return call >= 0 && call < MUTE_MAX && g_muted[call]; }
+
+/* the microphone to or from one call's port, when its media is up */
+static void mic(int call, int on) {
+    int s = slot(call); if (s < 0) return;
+    if (on) pjsua_conf_disconnect(0, s); else pjsua_conf_connect(0, s);
+}
+
+void l1ne_mute_set(int call, int on) {
+    int m[L1NE_CONF_MAX], n = l1ne_conf_members(m), member = 0;
+    for (int i = 0; i < n; i++) if (m[i] == call) member = 1;
+    if (!member) { m[0] = call; n = 1; }                                  /* a call that is not merged is just itself */
+    for (int i = 0; i < n; i++) { if (m[i] >= 0 && m[i] < MUTE_MAX) g_muted[m[i]] = on ? 1 : 0; mic(m[i], on); }
+}
+
+void l1ne_media_up(int call) {
+    int s = slot(call); if (s < 0) return;
+    pjsua_conf_connect(s, 0);                                             /* what they say, to the speaker */
+    if (!l1ne_mute_get(call)) pjsua_conf_connect(0, s);                   /* what you say, to them */
+    l1ne_conf_apply();
+}
+
+int l1ne_call_gone(int call) {
+    if (call >= 0 && call < MUTE_MAX) g_muted[call] = 0;
+    return conf_remove(call);
 }
 
 int l1ne_conf_is_connected(int from, int to) {

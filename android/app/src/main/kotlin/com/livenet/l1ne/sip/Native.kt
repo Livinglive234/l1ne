@@ -30,10 +30,9 @@ object Native {
     @JvmStatic external fun nHold(call: Int, on: Boolean): Boolean
     @JvmStatic external fun nRefreshReg(acc: Int)                     // register again (a refresh), without touching calls
     @JvmStatic external fun nConfSet(calls: IntArray)                 // the calls merged into a conference (fewer than two clears it)
-    @JvmStatic external fun nNullSound()                              // tests: a null sound device, so the conference bridge has a clock
     @JvmStatic external fun nConfApply()
-    @JvmStatic external fun nConfRemove(call: Int): Boolean           // true when the conference is over
-    @JvmStatic external fun nConfMute(on: Boolean)
+    @JvmStatic external fun nCallGone(call: Int): Boolean             // the call is over: forget its mute and leave the conference (true when that ended the conference)
+    @JvmStatic external fun nMuted(call: Int): Boolean
     @JvmStatic external fun nConfMembers(): IntArray
     @JvmStatic external fun nConfConnected(from: Int, to: Int): Boolean
     @JvmStatic external fun nCodecName(call: Int): String            // the codec a call uses (tests)

@@ -412,12 +412,11 @@ final class SIPEngine: ObservableObject {
         }
     }
 
-    /// DNS servers for SIP name lookups (A, AAAA and SRV): the phone's own, unless `dnsOverride` names others (tests).
-    var dnsOverride: String?
+    /// DNS servers for SIP name lookups (A, AAAA and SRV): the phone's own.
     func applyDNS() {
         var buf = [CChar](repeating: 0, count: 256)
         _ = l1ne_dns_system(&buf, buf.count)
-        _ = l1ne_dns_set(dnsOverride ?? String(cString: buf))
+        _ = l1ne_dns_set(String(cString: buf))
     }
 
     func networkChanged() {
@@ -614,18 +613,13 @@ final class SIPEngine: ObservableObject {
 
     func hangupAll() { for c in calls { userEnded.insert(c.id) }; pjsua_call_hangup_all() }
 
+    /// Mute is kept by the shared native layer (it holds across hold and resume, and covers a whole conference); `muted` mirrors it for the screens.
     func toggleMute(_ id: Int32) {
-        if conference.contains(id) {                                     // the microphone is off or on for the whole conference
-            let on = !muted.contains(id)
-            l1ne_conf_mute(on ? 1 : 0)
-            for m in conference { if on { muted.insert(m) } else { muted.remove(m) } }
-            return
-        }
-        var ci = pjsua_call_info()
-        guard live(id), pjsua_call_get_info(id, &ci) == 0, ci.conf_slot >= 0 else { return }
-        if muted.contains(id) { pjsua_conf_connect(0, ci.conf_slot); muted.remove(id) }
-        else { pjsua_conf_disconnect(0, ci.conf_slot); muted.insert(id) }
+        guard live(id) else { return }
+        l1ne_mute_set(id, l1ne_mute_get(id) != 0 ? 0 : 1)
+        syncMuted()
     }
+    private func syncMuted() { muted = Set(calls.map(\.id).filter { l1ne_mute_get($0) != 0 }) }
 
     private var holdWanted: [Int32: Bool] = [:]          // what the last tap on hold / resume asked for, until PJSIP has done it
 
@@ -768,7 +762,6 @@ final class SIPEngine: ObservableObject {
 
     /// Calls this phone answered by itself (an intercom or page), and whether its microphone was turned on for them. See Account.autoAnswer.
     @Published var autoAnswered: [Int32: Bool] = [:]
-    private var muteWhenConnected = Set<Int32>()
 
     /// The INVITE asks to be answered automatically. Only when the account allows it for this caller, and never over another call (answering would put it on hold).
     private func maybeAutoAnswer(_ id: Int32) {
@@ -781,7 +774,7 @@ final class SIPEngine: ObservableObject {
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard let self, let c = self.calls.first(where: { $0.id == id }), !c.connected else { return }
             self.autoAnswered[id] = acc.autoAnswerMic
-            if !acc.autoAnswerMic { self.muteWhenConnected.insert(id) }
+            if !acc.autoAnswerMic { l1ne_mute_set(id, 1); self.syncMuted() }          // remembered by the native layer, so it is already muted when the media comes up
             CallKitManager.shared.answerFromApp(id)
             self.showNotice("Auto-answered a call from \(c.remote). Your microphone is \(acc.autoAnswerMic ? "ON: they can hear you" : "off: you can hear them, they cannot hear you").")
         }
@@ -815,12 +808,13 @@ final class SIPEngine: ObservableObject {
                 callerName: outgoing ? nil : PhoneFormat.callerIDName(remote: remote)))
             }
             if let rec = recorders.removeValue(forKey: call) { pjsua_recorder_destroy(rec) }
-            recording.remove(call); muted.remove(call); held.remove(call)
-            _ = l1ne_conf_remove(Int32(call)); syncConference()              // a member left: the others carry on, and with one left it is no longer a conference
+            recording.remove(call); held.remove(call)
+            _ = l1ne_call_gone(Int32(call)); syncConference()              // a member left: the others carry on, and with one left it is no longer a conference
             calls.removeAll { $0.id == call }
+            syncMuted()
             callEnded(call)
             CallKitManager.shared.reportEnded(call)
-            encryption[call] = nil; quality[call] = nil; zrtp[call] = nil; autoAnswered[call] = nil; muteWhenConnected.remove(call)
+            encryption[call] = nil; quality[call] = nil; zrtp[call] = nil; autoAnswered[call] = nil
             consultEnded(call); transferNote[call] = nil
             if currentCallID == call { currentCallID = calls.first?.id }
             if calls.isEmpty { speaker = false; statsTask?.cancel(); statsTask = nil }
@@ -842,7 +836,7 @@ final class SIPEngine: ObservableObject {
             waiting: ci.state == PJSIP_INV_STATE_CALLING || ci.state == PJSIP_INV_STATE_EARLY)
         if let i = calls.firstIndex(where: { $0.id == call }) { if calls[i] != entry { calls[i] = entry } } else { calls.append(entry) }      // no redraw when nothing changed
         if currentCallID == nil || !calls.contains(where: { $0.id == currentCallID }) { currentCallID = call }
-        if connected { startStats(); CallKitManager.shared.reportConnected(call, outgoing: !(entry.incoming)); if muteWhenConnected.remove(call) != nil { toggleMute(call) } }
+        if connected { startStats(); CallKitManager.shared.reportConnected(call, outgoing: !(entry.incoming)) }
         updateRingback()
     }
 
@@ -903,9 +897,7 @@ final class SIPEngine: ObservableObject {
         // Early media (audio the other side sends before it answers) only plays if you allow it. That only exists on calls we
         // placed: when we answer an incoming call, pjsua starts the media while the call still reads "early".
         if ci.role == PJSIP_ROLE_UAC && ci.state == PJSIP_INV_STATE_EARLY && !AppSettings.shared.acceptEarlyMedia { return }
-        pjsua_conf_connect(ci.conf_slot, 0)
-        if !muted.contains(call) { pjsua_conf_connect(0, ci.conf_slot) }
-        l1ne_conf_apply()                                                                    // a member whose media just came up joins the others
+        l1ne_media_up(call)                                                                  // speaker, microphone (unless muted) and, for a merged call, the other members
         if ci.state == PJSIP_INV_STATE_CONFIRMED && AppSettings.shared.autoRecord { startRecording(call) }
     }
 
