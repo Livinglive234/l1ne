@@ -263,8 +263,12 @@ struct RecentsView: View {
         if let n = r.callerName, !n.isEmpty { return PhoneFormat.pretty(n) }
         return PhoneFormat.pretty(user)
     }
+    /// The number under the name: only for a caller who is not in the contacts (the name is then what the caller sent), and never when it would repeat the title.
+    /// For a contact the number is on the person's page.
     private func numberUnder(_ r: CallRecord, title: String) -> String? {
-        let p = PhoneFormat.pretty(r.peer.split(separator: "@", maxSplits: 1).first.map(String.init) ?? r.peer)
+        let parts = r.peer.split(separator: "@", maxSplits: 1).map(String.init), user = parts.first ?? r.peer
+        if contacts.name(forUser: user, domain: parts.count == 2 ? parts[1] : nil) != nil { return nil }
+        let p = PhoneFormat.pretty(user)
         return p == title ? nil : p
     }
 

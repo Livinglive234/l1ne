@@ -35,7 +35,8 @@ fun RecentsScreen(open: (Dest) -> Unit) {
     /** A contact's name, else the name the caller sent (caller ID), else the number. The number goes underneath whenever the title is a name. */
     fun userOf(r: CallRecord) = r.peer.substringBefore('@')
     fun nameOf(r: CallRecord): String = app.contacts.name(userOf(r), r.peer.substringAfter('@', "")) ?: r.callerName.takeIf { it.isNotBlank() }?.let { com.livenet.l1ne.core.PhoneFormat.pretty(it) } ?: app.contacts.nameOrNumber(r.peer)
-    fun numberOf(r: CallRecord): String? = com.livenet.l1ne.core.PhoneFormat.pretty(userOf(r)).takeIf { it != nameOf(r) }
+    /** The number under the name: only for a caller who is not in the contacts (the name is then what the caller sent), and never when it would repeat the title. For a contact the number is on the person's page. */
+    fun numberOf(r: CallRecord): String? = if (app.contacts.name(userOf(r), r.peer.substringAfter('@', "")) != null) null else com.livenet.l1ne.core.PhoneFormat.pretty(userOf(r)).takeIf { it != nameOf(r) }
     // `contacts` (collected above) is what makes the names refresh; the list is only rebuilt when something it depends on changes
     val shown = remember(records, contacts, search, missedOnly) { records.filter { (!missedOnly || it.direction == Direction.MISSED) && (search.isEmpty() || nameOf(it).contains(search, true) || it.peer.contains(search, true) || it.callerName.contains(search, true)) } }
 
