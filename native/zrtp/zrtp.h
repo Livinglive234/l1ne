@@ -17,10 +17,12 @@ extern "C" {
 #define ZRTP_ZID_LEN 12
 #define ZRTP_MAX_PACKET 520
 
-typedef struct { uint8_t key[16]; uint8_t salt[14]; } zrtp_master;
+typedef struct { uint8_t key[32]; uint8_t salt[14]; } zrtp_master;       /* key: 16 bytes (AES-128) or 32 (AES-256); salt: 14 bytes, or 12 for AES-GCM */
 typedef struct {
     zrtp_master tx, rx;        /* the keys for what we send and for what we receive */
-    int tag_len;               /* SRTP authentication tag: 4 (HS32) or 10 (HS80) bytes */
+    int tag_len;               /* SRTP authentication tag: 4 (HS32) or 10 (HS80) bytes; 16 with AES-GCM */
+    int key_len, salt_len;     /* 16 or 32; 14 or 12 */
+    int aead;                  /* AES-GCM (RFC 7714) instead of AES-CM with an HMAC tag */
 } zrtp_keys;
 
 /* What is remembered about one peer between calls. */
@@ -61,6 +63,9 @@ typedef struct zrtp zrtp_t;
 
 /* zrtp_new_ex options */
 #define ZRTP_ALLOW_CLEAR 2       /* accept a GoClear from the other side (the Allow Clear flag in our Confirm). Off by default: it lets the other end switch a call to unencrypted */
+#define ZRTP_NO_GCM 4            /* do not offer or use AES-GCM (the "GCM" authentication type); HS80 and HS32 stay */
+#define ZRTP_NO_AES256 8         /* do not offer or use AES-256 ("AES3"); AES-128 stays */
+#define ZRTP_PREFER_AES256 16    /* choose AES-256 ("AES3") instead of AES-128 when we start the key agreement and the other side offers it. AES-128 is mandatory in ZRTP, so it always remains possible */
 #define ZRTP_ENABLE_EC 1         /* also offer the elliptic-curve key agreement (EC25), preferred when both have it. Off by default: DH3k takes only a few milliseconds even on a modest phone,
                           * and EC25 has not been tested against another implementation (see tests/zrtp/README) */
 

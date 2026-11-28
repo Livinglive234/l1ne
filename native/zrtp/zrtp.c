@@ -74,7 +74,9 @@ struct zrtp {
     msg_t hello, peer_hello, commit, dh1, dh2, confirm;      /* confirm: the Confirm we sent last */
     int have_peer_hello, hello_acked, initiator;
     uint8_t peer_h3[32], peer_h2[32], peer_h1[32];           /* the other side's hash chain as it is revealed */
-    int auth80;                                              /* chosen SRTP tag: 1 = HS80, 0 = HS32 */
+    int auth;                                                /* chosen SRTP authentication: 0 = HS32, 1 = HS80, 2 = GCM (AES-GCM, RFC 7714) */
+    int aes256;                                              /* chosen cipher: 1 = AES3 (AES-256), 0 = AES1 (AES-128) */
+    int no_gcm, no_aes256, prefer256;                        /* what we do not offer, and the stronger cipher chosen when there is a choice (options) */
 
     BIGNUM *x, *pub;                                         /* our DH secret and public value */
     EVP_PKEY *ec; uint8_t ecpub[64]; int kex, kex_made;      /* kex: 0 = DH3k, 1 = EC25; kex_made: which one x/pub or ec hold (1 + kex), 0 = none */
@@ -88,7 +90,7 @@ struct zrtp {
     uint8_t total_hash[32], ctx[56];
     uint8_t s0[32];
     zrtp_keys keys; int have_keys;
-    uint8_t mackey_i[32], mackey_r[32], zrtpkey_i[16], zrtpkey_r[16];
+    uint8_t mackey_i[32], mackey_r[32], zrtpkey_i[32], zrtpkey_r[32];       /* the ZRTP keys are as long as the cipher's key: they encrypt the Confirm messages */
     uint8_t new_rs1[32]; int cache_mismatch, cache_pending; uint32_t peer_expires; int peer_verified;
     char sas[5];
 
@@ -219,18 +221,18 @@ zrtp_t *zrtp_new(const zrtp_callbacks *cb, const uint8_t zid[ZRTP_ZID_LEN], uint
 
 zrtp_t *zrtp_new_ex(const zrtp_callbacks *cb, const uint8_t zid[ZRTP_ZID_LEN], uint32_t ssrc, int opts) {
     zrtp_t *z = calloc(1, sizeof *z); if (!z) return NULL;
-    z->no_ec = (opts & ZRTP_ENABLE_EC) == 0; z->allow_clear = (opts & ZRTP_ALLOW_CLEAR) != 0;
+    z->no_gcm = (opts & ZRTP_NO_GCM) != 0; z->no_aes256 = (opts & ZRTP_NO_AES256) != 0; z->prefer256 = (opts & ZRTP_PREFER_AES256) != 0; if (z->prefer256) z->no_aes256 = 0; z->no_ec = (opts & ZRTP_ENABLE_EC) == 0; z->allow_clear = (opts & ZRTP_ALLOW_CLEAR) != 0;
     z->cb = *cb; memcpy(z->zid, zid, ZRTP_ZID_LEN); z->ssrc = ssrc; z->st = Z_HELLO;
     uint8_t s[2]; rnd(s, 2); z->seq = (uint16_t)(s[0] << 8 | s[1]);
     rnd(z->h0, 32); sha256(z->h0, 32, z->h1); sha256(z->h1, 32, z->h2); sha256(z->h2, 32, z->h3);
-    /* Hello: version 1.10, one hash (S256), one cipher (AES1), two tags (HS80, HS32), one key agreement (DH3k), one SAS type (B32). */
+    /* Hello: version 1.10, one hash (S256), ciphers AES1 and AES3, tags GCM, HS80 and HS32, key agreement DH3k (and EC25 when enabled), one SAS type (B32). */
     msg_t *h = &z->hello; msg_begin(h, "Hello   ");
     msg_put(h, "1.10", 4); msg_put(h, "L1ne ZRTP 0.1   ", 16); msg_put(h, z->h3, 32); msg_put(h, zid, ZRTP_ZID_LEN);
     /* the 32-bit word: 0 S M P | 8 unused | hc cc ac kc sc (4 bits each) */
     uint8_t flags[4];
-    uint32_t w = (1u << 16) | (1u << 12) | (2u << 8) | ((z->no_ec ? 1u : 2u) << 4) | 1u; put32(flags, w);
+    uint32_t w = (1u << 16) | ((z->no_aes256 ? 1u : 2u) << 12) | ((z->no_gcm ? 2u : 3u) << 8) | ((z->no_ec ? 1u : 2u) << 4) | 1u; put32(flags, w);
     msg_put(h, flags, 4);
-    msg_put(h, "S256", 4); msg_put(h, "AES1", 4); msg_put(h, "HS80", 4); msg_put(h, "HS32", 4); if (!z->no_ec) msg_put(h, "EC25", 4);                    /* the faster of the two, preferred */
+    msg_put(h, "S256", 4); msg_put(h, "AES1", 4); if (!z->no_aes256) msg_put(h, "AES3", 4); if (!z->no_gcm) msg_put(h, "GCM ", 4); msg_put(h, "HS80", 4); msg_put(h, "HS32", 4); if (!z->no_ec) msg_put(h, "EC25", 4);                    /* the faster of the two, preferred */
     msg_put(h, "DH3k", 4); msg_put(h, "B32 ", 4);
     msg_end_mac(h, z->h2);
     return z;
@@ -322,22 +324,24 @@ static int derive(zrtp_t *z, const uint8_t *dhresult, size_t dhlen, const uint8_
     bput32(&b, 0);                                           /* s3: no PBX secret */
     sha256(b.p, b.n, z->s0); bfree(&b);
     memcpy(z->ctx, zid_i, 12); memcpy(z->ctx + 12, zid_r, 12); memcpy(z->ctx + 24, z->total_hash, 32);
-    uint8_t ki[16], si[14], kr[16], sr[14], sashash[32];
-    zrtp_kdf(z->s0, 32, "Initiator SRTP master key", z->ctx, 56, 128, ki);  zrtp_kdf(z->s0, 32, "Initiator SRTP master salt", z->ctx, 56, 112, si);
-    zrtp_kdf(z->s0, 32, "Responder SRTP master key", z->ctx, 56, 128, kr);  zrtp_kdf(z->s0, 32, "Responder SRTP master salt", z->ctx, 56, 112, sr);
+    uint8_t ki[32], si[14], kr[32], sr[14], sashash[32];
+    int klen = z->aes256 ? 32 : 16, slen = z->auth == 2 ? 12 : 14;                   /* the cipher's key size; the master salt is 96 bits with AES-GCM and 112 otherwise */
+    zrtp_kdf(z->s0, 32, "Initiator SRTP master key", z->ctx, 56, klen * 8, ki);  zrtp_kdf(z->s0, 32, "Initiator SRTP master salt", z->ctx, 56, slen * 8, si);
+    zrtp_kdf(z->s0, 32, "Responder SRTP master key", z->ctx, 56, klen * 8, kr);  zrtp_kdf(z->s0, 32, "Responder SRTP master salt", z->ctx, 56, slen * 8, sr);
     zrtp_kdf(z->s0, 32, "Initiator HMAC key", z->ctx, 56, 256, z->mackey_i); zrtp_kdf(z->s0, 32, "Responder HMAC key", z->ctx, 56, 256, z->mackey_r);
-    zrtp_kdf(z->s0, 32, "Initiator ZRTP key", z->ctx, 56, 128, z->zrtpkey_i); zrtp_kdf(z->s0, 32, "Responder ZRTP key", z->ctx, 56, 128, z->zrtpkey_r);
+    zrtp_kdf(z->s0, 32, "Initiator ZRTP key", z->ctx, 56, klen * 8, z->zrtpkey_i); zrtp_kdf(z->s0, 32, "Responder ZRTP key", z->ctx, 56, klen * 8, z->zrtpkey_r);
     zrtp_kdf(z->s0, 32, "SAS", z->ctx, 56, 256, sashash);
     zrtp_kdf(z->s0, 32, "retained secret", z->ctx, 56, 256, z->new_rs1);
     static const char alphabet[] = "ybndrfg8ejkmcpqxot1uwisza345h769";
     uint32_t sasvalue = be32(sashash);
     for (int i = 0, shift = 27; i < 4; i++, shift -= 5) z->sas[i] = alphabet[(sasvalue >> shift) & 31];
     z->sas[4] = 0;
-    z->keys.tag_len = z->auth80 ? 10 : 4;
-    if (z->initiator) { memcpy(z->keys.tx.key, ki, 16); memcpy(z->keys.tx.salt, si, 14); memcpy(z->keys.rx.key, kr, 16); memcpy(z->keys.rx.salt, sr, 14); }
-    else              { memcpy(z->keys.tx.key, kr, 16); memcpy(z->keys.tx.salt, sr, 14); memcpy(z->keys.rx.key, ki, 16); memcpy(z->keys.rx.salt, si, 14); }
+    z->keys.tag_len = z->auth == 2 ? 16 : z->auth == 1 ? 10 : 4; z->keys.key_len = klen; z->keys.salt_len = slen; z->keys.aead = z->auth == 2;
+    memset(&z->keys.tx, 0, sizeof z->keys.tx); memset(&z->keys.rx, 0, sizeof z->keys.rx);
+    if (z->initiator) { memcpy(z->keys.tx.key, ki, klen); memcpy(z->keys.tx.salt, si, slen); memcpy(z->keys.rx.key, kr, klen); memcpy(z->keys.rx.salt, sr, slen); }
+    else              { memcpy(z->keys.tx.key, kr, klen); memcpy(z->keys.tx.salt, sr, slen); memcpy(z->keys.rx.key, ki, klen); memcpy(z->keys.rx.salt, si, slen); }
     z->have_keys = 1;
-    OPENSSL_cleanse(ki, 16); OPENSSL_cleanse(kr, 16); OPENSSL_cleanse(sashash, 32);
+    OPENSSL_cleanse(ki, 32); OPENSSL_cleanse(kr, 32); OPENSSL_cleanse(sashash, 32);
     z->cache_mismatch = z->had_entry && z->ce.has_rs1 && !s1;
     OPENSSL_cleanse(z->s0, sizeof z->s0);
     return 1;
@@ -345,9 +349,9 @@ static int derive(zrtp_t *z, const uint8_t *dhresult, size_t dhlen, const uint8_
 
 /* ---------- Confirm ---------- */
 
-static int cfb(const uint8_t key[16], const uint8_t iv[16], const uint8_t *in, size_t n, uint8_t *out, int enc) {
+static int cfb(const uint8_t *key, int klen, const uint8_t iv[16], const uint8_t *in, size_t n, uint8_t *out, int enc) {
     EVP_CIPHER_CTX *c = EVP_CIPHER_CTX_new(); int l = 0, l2 = 0, ok = 0;
-    if (c && EVP_CipherInit_ex(c, EVP_aes_128_cfb128(), NULL, key, iv, enc) == 1 && EVP_CipherUpdate(c, out, &l, in, (int)n) == 1 && EVP_CipherFinal_ex(c, out + l, &l2) == 1) ok = 1;
+    if (c && EVP_CipherInit_ex(c, klen == 32 ? EVP_aes_256_cfb128() : EVP_aes_128_cfb128(), NULL, key, iv, enc) == 1 && EVP_CipherUpdate(c, out, &l, in, (int)n) == 1 && EVP_CipherFinal_ex(c, out + l, &l2) == 1) ok = 1;
     EVP_CIPHER_CTX_free(c); return ok;
 }
 
@@ -358,7 +362,7 @@ static void build_confirm(zrtp_t *z, int responder) {
     uint32_t flags = (z->ce.verified ? 0x4 : 0) | (z->allow_clear ? 0x2 : 0);     /* V: SAS verified earlier; A: we accept GoClear */               /* V: we verified the SAS with this peer in an earlier call */
     put32(plain + 32, flags); put32(plain + 36, 0xffffffffu);
     rnd(iv, 16);
-    cfb(responder ? z->zrtpkey_r : z->zrtpkey_i, iv, plain, 40, ct, 1);
+    cfb(responder ? z->zrtpkey_r : z->zrtpkey_i, z->aes256 ? 32 : 16, iv, plain, 40, ct, 1);
     hmac256(responder ? z->mackey_r : z->mackey_i, 32, ct, 40, mac);
     msg_put(m, mac, 8); msg_put(m, iv, 16); msg_put(m, ct, 40);
     msg_end_plain(m); OPENSSL_cleanse(plain, sizeof plain);
@@ -371,7 +375,7 @@ static int open_confirm(zrtp_t *z, const msg_t *m, int from_responder, uint8_t h
     if (m->n != 76) return 0;
     hmac256(from_responder ? z->mackey_r : z->mackey_i, 32, m->m + 36, 40, mac);
     if (!eq(mac, m->m + 12, 8)) return 0;
-    cfb(from_responder ? z->zrtpkey_r : z->zrtpkey_i, m->m + 20, m->m + 36, 40, plain, 0);
+    cfb(from_responder ? z->zrtpkey_r : z->zrtpkey_i, z->aes256 ? 32 : 16, m->m + 20, m->m + 36, 40, plain, 0);
     memcpy(h0, plain, 32); *flags = be32(plain + 32); *expires = be32(plain + 36);
     OPENSSL_cleanse(plain, sizeof plain); return 1;
 }
@@ -427,12 +431,14 @@ static int hello_ok(zrtp_t *z, const msg_t *h) {
 }
 
 /* Does the other side list this key agreement (EC25 only; DH3k is mandatory and always available)? */
-static int peer_offers(const msg_t *h, const char *kex) {
-    uint32_t w = be32(h->m + 76); unsigned hc = (w >> 16) & 15, cc = (w >> 12) & 15, ac = (w >> 8) & 15, kc = (w >> 4) & 15;
-    const uint8_t *k = h->m + 80 + 4 * (hc + cc + ac);
-    for (unsigned i = 0; i < kc; i++) if (!memcmp(k + 4 * i, kex, 4)) return 1;
+/* Whether a Hello lists `tag` among its algorithms of one kind: 0 hash, 1 cipher, 2 authentication tag, 3 key agreement, 4 SAS. */
+static int peer_has(const msg_t *h, int kind, const char *tag) {
+    uint32_t w = be32(h->m + 76); unsigned cnt[5] = { (w >> 16) & 15, (w >> 12) & 15, (w >> 8) & 15, (w >> 4) & 15, w & 15 };
+    size_t off = 80; for (int k = 0; k < kind; k++) off += 4 * cnt[k];
+    for (unsigned i = 0; i < cnt[kind]; i++) if (off + 4 * (i + 1) <= h->n && !memcmp(h->m + off + 4 * i, tag, 4)) return 1;
     return 0;
 }
+static int peer_offers(const msg_t *h, const char *kex) { return peer_has(h, 3, kex); }
 
 static void send_helloack(zrtp_t *z) { msg_t a; msg_begin(&a, "HelloACK"); msg_end_plain(&a); send_msg(z, &a); }
 
@@ -451,8 +457,10 @@ static void try_commit(zrtp_t *z) {
     msg_end_mac(d, z->h0);
     buf_t b = {0}; bput(&b, d->m, d->n); bput(&b, z->peer_hello.m, z->peer_hello.n); sha256(b.p, b.n, z->hvi); bfree(&b);
     msg_t *c = &z->commit; msg_begin(c, "Commit  ");
-    z->auth80 = 1;                                           /* HS80 and HS32 are both mandatory to implement: the stronger tag is always available */
-    msg_put(c, z->h2, 32); msg_put(c, z->zid, 12); msg_put(c, "S256", 4); msg_put(c, "AES1", 4); msg_put(c, z->auth80 ? "HS80" : "HS32", 4);
+    /* what we pick from what both can do: AES-128 (the common default; AES-256 when we prefer it and they have it); AES-GCM when both have it, else the 80-bit HMAC tag, else the 32-bit one */
+    z->aes256 = !z->no_aes256 && peer_has(&z->peer_hello, 1, "AES3") && (z->prefer256 || !peer_has(&z->peer_hello, 1, "AES1"));
+    z->auth = (!z->no_gcm && peer_has(&z->peer_hello, 2, "GCM ")) ? 2 : peer_has(&z->peer_hello, 2, "HS80") ? 1 : 0;
+    msg_put(c, z->h2, 32); msg_put(c, z->zid, 12); msg_put(c, "S256", 4); msg_put(c, z->aes256 ? "AES3" : "AES1", 4); msg_put(c, z->auth == 2 ? "GCM " : z->auth == 1 ? "HS80" : "HS32", 4);
     msg_put(c, z->kex ? "EC25" : "DH3k", 4); msg_put(c, "B32 ", 4); msg_put(c, z->hvi, 32);
     msg_end_mac(c, z->h1);
     z->st = Z_COMMIT;
@@ -484,16 +492,18 @@ static void on_commit(zrtp_t *z, const msg_t *m) {
     uint8_t chk[32]; sha256(h2, 32, chk);
     if (!eq(chk, z->peer_h3, 32)) return;                                            /* not from whoever sent the Hello */
     if (memcmp(m->m + 44, z->peer_zid, 12) != 0) return;
-    if (memcmp(hash, "S256", 4) || memcmp(hash + 4, "AES1", 4) || memcmp(hash + 16, "B32 ", 4)) { fail(z, ZRTP_FAIL_PROTOCOL, 0x51, 1); return; }
+    int a3 = !memcmp(hash + 4, "AES3", 4);
+    if (memcmp(hash, "S256", 4) || (memcmp(hash + 4, "AES1", 4) && !(a3 && !z->no_aes256)) || memcmp(hash + 16, "B32 ", 4)) { fail(z, ZRTP_FAIL_PROTOCOL, 0x51, 1); return; }
     int kex = !memcmp(hash + 12, "EC25", 4) ? 1 : 0;
     if (kex ? z->no_ec : memcmp(hash + 12, "DH3k", 4)) { fail(z, ZRTP_FAIL_PROTOCOL, 0x53, 1); return; }          /* a key agreement we did not offer */
-    int a80 = !memcmp(hash + 8, "HS80", 4); if (!a80 && memcmp(hash + 8, "HS32", 4)) { fail(z, ZRTP_FAIL_PROTOCOL, 0x54, 1); return; }
+    int auth = !memcmp(hash + 8, "GCM ", 4) ? 2 : !memcmp(hash + 8, "HS80", 4) ? 1 : !memcmp(hash + 8, "HS32", 4) ? 0 : -1;
+    if (auth < 0 || (auth == 2 && z->no_gcm)) { fail(z, ZRTP_FAIL_PROTOCOL, 0x54, 1); return; }
     if (z->st == Z_COMMIT) {                                                         /* both sent a Commit: the lower hvi gives way (section 4.2) */
         int c = memcmp(z->hvi, m->m + 76, 32);
         if (c > 0) return;                                                           /* ours is higher: they give way, we carry on as initiator */
     }
     z->initiator = 0; z->hello_acked = 1; retry_stop(z);
-    z->commit = *m; z->auth80 = a80; z->kex = kex; memcpy(z->peer_h2, h2, 32);
+    z->commit = *m; z->auth = auth; z->aes256 = a3; z->kex = kex; memcpy(z->peer_h2, h2, 32);
     if (!kex_generate(z)) { fail(z, ZRTP_FAIL_PROTOCOL, 0x20, 1); return; }
     prepare_ids(z);
     msg_t *d = &z->dh1; msg_begin(d, "DHPart1 ");
@@ -582,7 +592,7 @@ static void on_conf2ack(zrtp_t *z) { if (z->st == Z_CONF2) go_secure(z); }
 static void do_clear(zrtp_t *z, int by_us) {
     if (z->st == Z_CLEAR) return;
     retry_stop(z); z->st = Z_CLEAR;
-    OPENSSL_cleanse(&z->keys, sizeof z->keys); OPENSSL_cleanse(z->mackey_i, 32); OPENSSL_cleanse(z->mackey_r, 32); OPENSSL_cleanse(z->zrtpkey_i, 16); OPENSSL_cleanse(z->zrtpkey_r, 16);
+    OPENSSL_cleanse(&z->keys, sizeof z->keys); OPENSSL_cleanse(z->mackey_i, 32); OPENSSL_cleanse(z->mackey_r, 32); OPENSSL_cleanse(z->zrtpkey_i, 32); OPENSSL_cleanse(z->zrtpkey_r, 32);
     z->have_keys = 0;
     if (z->cb.cleared) z->cb.cleared(z->cb.user, by_us);
 }

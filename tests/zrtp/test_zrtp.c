@@ -81,7 +81,7 @@ int main(void) {
     CHECK(!memcmp(&a.tx.tx, &b.rx.rx, sizeof a.tx.tx) && !memcmp(&a.rx.rx, &b.tx.tx, sizeof a.tx.tx) , "what one side sends with, the other reads with");
     CHECK(memcmp(&a.tx.tx, &a.rx.rx, sizeof a.tx.tx) != 0, "the two directions use different keys");
     CHECK(strlen(a.sas) == 4 && !strcmp(a.sas, b.sas), "both sides show the same code (%s)", a.sas);
-    CHECK(a.tx.tag_len == 10 && b.tx.tag_len == 10, "the 80-bit tag is chosen");
+    CHECK(a.tx.tag_len == 16 && b.tx.tag_len == 16 && a.tx.aead && a.tx.key_len == 16 && a.tx.salt_len == 12, "AES-GCM with a 128-bit key is chosen when both have it");
     CHECK(!a.known && !b.known && !a.mismatch && !b.mismatch, "a first call is not a mismatch");
     CHECK(ca.has && cb.has && !memcmp(ca.e.rs1, cb.e.rs1, 32), "both sides cached the same retained secret");
     uint8_t first_rs1[32]; memcpy(first_rs1, ca.e.rs1, 32); char first_sas[5]; strcpy(first_sas, a.sas);
@@ -118,6 +118,26 @@ int main(void) {
     for (uint64_t end = clock_ms + 20000; clock_ms < end; clock_ms += 10) zrtp_poll(a.z);
     CHECK(a.failed && zrtp_is_failed(a.z) && !zrtp_is_secure(a.z), "no answer to the Hellos ends in a timeout failure");
     zrtp_free(a.z); zrtp_free(b.z);
+
+    /* the cipher and the authentication: what is chosen from what both sides offer */
+    static const struct { const char *name; int oa, ob, ok, aead, klen, tag; } algo[] = {
+        { "no GCM on one side: the 80-bit HMAC tag", ZRTP_NO_GCM, 0, 1, 0, 16, 10 },
+        { "no GCM on either side: the 80-bit HMAC tag", ZRTP_NO_GCM, ZRTP_NO_GCM, 1, 0, 16, 10 },
+        { "AES-256 preferred on both sides (with GCM)", ZRTP_PREFER_AES256, ZRTP_PREFER_AES256, 1, 1, 32, 16 },
+        { "AES-256 preferred on both sides, no GCM", ZRTP_PREFER_AES256 | ZRTP_NO_GCM, ZRTP_PREFER_AES256 | ZRTP_NO_GCM, 1, 0, 32, 10 },
+        { "AES-256 preferred but the other side has none: AES-128", ZRTP_PREFER_AES256, ZRTP_NO_AES256, 1, 1, 16, 16 },
+        { "no AES-256 on either side: AES-128", ZRTP_NO_AES256, ZRTP_NO_AES256, 1, 1, 16, 16 } };
+    for (unsigned k = 0; k < sizeof algo / sizeof algo[0]; k++) {
+        ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0;
+        make_opts = algo[k].oa; make(&a, &ca, 0xA1, 1); make_opts = algo[k].ob; make(&b, &cb, 0xB2, 2); make_opts = 0; both_start(&a, &b); run(&a, &b, 10000);
+        if (!algo[k].ok) { CHECK(!zrtp_is_secure(a.z) && !zrtp_is_secure(b.z), "%s", algo[k].name); }
+        else {
+            CHECK(zrtp_is_secure(a.z) && zrtp_is_secure(b.z) && !strcmp(a.sas, b.sas), "%s: secure, same code", algo[k].name);
+            CHECK(a.tx.aead == algo[k].aead && a.tx.key_len == algo[k].klen && a.tx.tag_len == algo[k].tag && a.tx.salt_len == (algo[k].aead ? 12 : 14) && b.tx.key_len == algo[k].klen && b.tx.aead == algo[k].aead, "%s: chosen as expected", algo[k].name);
+            CHECK(!memcmp(&a.tx.tx, &b.rx.rx, sizeof a.tx.tx) && !memcmp(&a.rx.rx, &b.tx.tx, sizeof a.tx.tx) && memcmp(&a.tx.tx, &a.rx.rx, sizeof a.tx.tx) != 0, "%s: keys match, directions differ", algo[k].name);
+        }
+        zrtp_free(a.z); zrtp_free(b.z);
+    }
 
     /* the elliptic-curve key agreement is used when both have it; if either lacks it, DH3k */
     ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0; make_opts = ZRTP_ENABLE_EC;

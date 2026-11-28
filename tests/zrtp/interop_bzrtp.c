@@ -24,14 +24,14 @@ static void a_clear(void *u, int by) { (void)u; a_cleared = by ? 2 : 1; }
 static void a_fail(void *u, zrtp_failure w, int c) { (void)u; a_failed = 1; printf("   A failed: %d code %x\n", w, c); }
 
 /* --- bzrtp (B) --- */
-static int b_secure; static char b_sas[8]; static uint8_t b_self_key[16], b_self_salt[14], b_peer_key[16], b_peer_salt[14]; static int b_tag, b_role = -1;
+static int b_secure; static char b_sas[8]; static uint8_t b_self_key[32], b_self_salt[14], b_peer_key[32], b_peer_salt[14]; static int b_tag, b_cipher, b_klen, b_slen, b_role = -1;
 static int b_send(void *u, const uint8_t *p, uint16_t n) { (void)u; sent++; if (drop_mod && sent % drop_mod == 0) return 0; memcpy(to_a[a_t % 64].d, p, n); to_a[a_t % 64].n = n; a_t++; return 0; }
 static int b_peer_req, b_peer_ack;
 static int b_status(void *u, const uint8_t l, const uint8_t id, const char *m) { (void)u; if (id == 4) b_peer_req = 1; if (id == 5) b_peer_ack = 1; if (l <= 1) printf("   B status %d/%d: %s\n", l, id, m ? m : ""); return 0; }
 static int b_secrets(void *u, const bzrtpSrtpSecrets_t *s, uint8_t part) {
-    (void)u; if (part & ZRTP_SRTP_SECRETS_FOR_SENDER) { memcpy(b_self_key, s->selfSrtpKey, 16); memcpy(b_self_salt, s->selfSrtpSalt, 14); }
-    if (part & ZRTP_SRTP_SECRETS_FOR_RECEIVER) { memcpy(b_peer_key, s->peerSrtpKey, 16); memcpy(b_peer_salt, s->peerSrtpSalt, 14); }
-    b_tag = s->authTagAlgo; return 0;
+    (void)u; if (part & ZRTP_SRTP_SECRETS_FOR_SENDER) { memcpy(b_self_key, s->selfSrtpKey, s->selfSrtpKeyLength); memcpy(b_self_salt, s->selfSrtpSalt, s->selfSrtpSaltLength); b_klen = s->selfSrtpKeyLength; b_slen = s->selfSrtpSaltLength; }
+    if (part & ZRTP_SRTP_SECRETS_FOR_RECEIVER) { memcpy(b_peer_key, s->peerSrtpKey, s->peerSrtpKeyLength); memcpy(b_peer_salt, s->peerSrtpSalt, s->peerSrtpSaltLength); }
+    b_tag = s->authTagAlgo; b_cipher = s->cipherAlgo; return 0;
 }
 static int b_start(void *u, const bzrtpSrtpSecrets_t *s, int32_t v) { (void)u; (void)v; strncpy(b_sas, s->sas, 7); b_secure = 1; return 0; }
 static int b_ready(void *u, int zuid, uint8_t role) { (void)u; (void)zuid; b_role = role; return 0; }
@@ -41,9 +41,13 @@ int main(int argc, char **argv) {
     for (int r = 0; r < rounds; r++) {
         drop_mod = r % 3 == 2 ? 4 : 0; sent = 0; T = 1000; b_h = b_t = a_h = a_t = 0; a_secure = a_failed = b_secure = 0; a_sas[0] = 0; b_sas[0] = 0;
         uint8_t zid[12]; memset(zid, 0x77 + r, 12);
+        /* the algorithms are narrowed round by round so that every cipher and authentication we implement is chosen and checked against Linphone's library:
+         * 0 defaults on both sides, 1 no GCM at bzrtp, 2 AES-256 first on both sides, 3 the same with GCM only at bzrtp (its mandatory HMAC tags stay) */
+        int cfgr = r % 4, want_aead = cfgr != 1, want_klen = cfgr >= 2 ? 32 : 16;
         zrtp_callbacks cb = { .send = a_send, .keys_rx = a_rx_cb, .secure = a_sec, .sas = a_sas_cb, .failed = a_fail, .cleared = a_clear, .now_ms = now_cb };
-        zrtp_t *a = zrtp_new_ex(&cb, zid, 0x1111, ZRTP_ALLOW_CLEAR);
+        zrtp_t *a = zrtp_new_ex(&cb, zid, 0x1111, ZRTP_ALLOW_CLEAR | (cfgr >= 2 ? ZRTP_PREFER_AES256 : 0));
         bzrtpContext_t *b = bzrtp_createBzrtpContext(); bzrtpCallbacks_t bc; memset(&bc, 0, sizeof bc);
+        { uint8_t t2[2] = { ZRTP_AUTHTAG_HS32, ZRTP_AUTHTAG_HS80 }, t3[1] = { ZRTP_AUTHTAG_GCM }; if (cfgr == 1) bzrtp_setSupportedCryptoTypes(b, ZRTP_AUTHTAG_TYPE, t2, 2); if (cfgr == 3) bzrtp_setSupportedCryptoTypes(b, ZRTP_AUTHTAG_TYPE, t3, 1); if (cfgr >= 2) { uint8_t c3[1] = { 0x23 /* AES3 */ }; bzrtp_setSupportedCryptoTypes(b, ZRTP_CIPHERBLOCK_TYPE, c3, 1); } }       /* must come before the context is initialised */
         bc.bzrtp_statusMessage = b_status; bc.bzrtp_messageLevel = BZRTP_MESSAGE_ERROR; bc.bzrtp_sendData = b_send; bc.bzrtp_srtpSecretsAvailable = b_secrets; bc.bzrtp_startSrtpSession = b_start; bc.bzrtp_contextReadyForExportedKeys = b_ready;
         int rc1 = bzrtp_setCallbacks(b, &bc); int rc2 = bzrtp_initBzrtpContext(b, 0x2222); int rc3 = bzrtp_setClientData(b, 0x2222, NULL); { int fr = bzrtp_setFlags(b, BZRTP_SELF_ACCEPT_GOCLEAR, 1); if (r == 0 && fr != 0) printf("   GoClear is not built into this bzrtp (setFlags returned %x)\n", fr); }
         if (r == 0) printf("   setCallbacks %x init %x clientData %x\n", rc1, rc2, rc3);
@@ -67,10 +71,11 @@ int main(int argc, char **argv) {
             phase_ok = sentok && (dir == 0 ? a_cleared == 2 : a_cleared == 1);
             printf("   goclear %s: sent=%d a_cleared=%d bzrtp saw request=%d ack=%d -> %s\n", dir == 0 ? "A->bzrtp" : "bzrtp->A", sentok, a_cleared, saw_req, b_peer_ack, phase_ok ? "ok" : "BAD");
         }
-        int keys_ok = a_secure && b_secure && !memcmp(a_tx.tx.key, b_peer_key, 16) && !memcmp(a_tx.tx.salt, b_peer_salt, 14) && !memcmp(a_tx.rx.key, b_self_key, 16) && !memcmp(a_tx.rx.salt, b_self_salt, 14);
+        int keys_ok = a_secure && b_secure && a_tx.key_len == b_klen && a_tx.salt_len == b_slen && !memcmp(a_tx.tx.key, b_peer_key, (size_t)b_klen) && !memcmp(a_tx.tx.salt, b_peer_salt, (size_t)b_slen) && !memcmp(a_tx.rx.key, b_self_key, (size_t)b_klen) && !memcmp(a_tx.rx.salt, b_self_salt, (size_t)b_slen);
+        int suite_ok = a_secure && a_tx.aead == want_aead && a_tx.key_len == want_klen && (!want_aead ? 1 : a_tx.tag_len == 16) && (b_tag == ZRTP_AUTHTAG_GCM) == want_aead; if (a_secure && !suite_ok) printf("   suite: ours aead=%d key=%d, bzrtp tag=%x cipher=%x, wanted aead=%d key=%d\n", a_tx.aead, a_tx.key_len, b_tag, b_cipher, want_aead, want_klen);
         int sas_ok = !strncmp(a_sas, b_sas, 4);
         printf("[%s] round %2d%s: secure A=%d B=%d keys %s SAS %s/%s (%s) role of bzrtp=%d tag=%d (mine %d)\n", zrtp_key_agreement(a), r, drop_mod ? " (lossy)" : "", a_secure, b_secure, keys_ok ? "match" : "DIFFER", a_sas, b_sas, sas_ok ? "match" : "DIFFER", keys_ok && sas_ok ? "ok" : "BAD", b_role, b_tag, a_tx.tag_len);
-        if (keys_ok && sas_ok && phase_ok) ok++; else bad++;
+        if (keys_ok && sas_ok && phase_ok && suite_ok) ok++; else bad++;
         zrtp_free(a); bzrtp_destroyBzrtpContext(b, 0x2222);
     }
     printf("%d ok, %d bad\n", ok, bad); return bad != 0;

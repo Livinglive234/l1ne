@@ -32,8 +32,8 @@ static void cache_store(void *u, const uint8_t zid[12], const zrtp_cache_entry *
     for (int i = 0; i < 8 && k < 0; i++) if (!cache[i].used) k = i; if (k < 0) k = 0;
     memcpy(cache[k].zid, zid, 12); cache[k].e = *e; cache[k].used = 1;
 }
-static void keys_rx(void *u, const zrtp_keys *k) { (void)u; l1srtp_init(&rx, k->rx.key, k->rx.salt, k->tag_len); have_rx = 1; }
-static void secure(void *u, const zrtp_keys *k) { (void)u; l1srtp_init(&tx, k->tx.key, k->tx.salt, k->tag_len); have_tx = 1; printf("zrtp-peer: secure\n"); fflush(stdout); }
+static void keys_rx(void *u, const zrtp_keys *k) { (void)u; l1srtp_init_ex(&rx, k->rx.key, k->key_len, k->rx.salt, k->salt_len, k->tag_len, k->aead); have_rx = 1; }
+static void secure(void *u, const zrtp_keys *k) { (void)u; l1srtp_init_ex(&tx, k->tx.key, k->key_len, k->tx.salt, k->salt_len, k->tag_len, k->aead); have_tx = 1; printf("zrtp-peer: secure\n"); fflush(stdout); }
 static void sas(void *u, const char *s, int known, int mismatch, int verified) { (void)u; printf("zrtp-peer: sas %s known=%d mismatch=%d verified=%d\n", s, known, mismatch, verified); fflush(stdout); }
 static int cleared_now;
 static void cleared_cb(void *u, int by_us) { (void)u; have_tx = have_rx = 0; cleared_now = 1; printf("zrtp-peer: cleared by_us=%d\n", by_us); fflush(stdout); }
