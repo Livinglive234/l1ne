@@ -65,9 +65,31 @@ static int plain_peer(int port) {
     }
 }
 
+/* "asterisk" mode: behaves like Asterisk's bridge between two phones. Every RTP packet from the caller is passed on to the real peer (argv[3], default port 40000) with a new SSRC and
+ * sequence number, and the same back, which is what a back-to-back media relay does; anything that is not RTP version 2 (ZRTP's Hello and the rest) is dropped, as Asterisk's RTP engine
+ * does. So ZRTP cannot agree keys through it, and SRTP could not be checked end to end either (the header is rewritten). */
+static int asterisk_relay(int port, int peer_port) {
+    int a = socket(AF_INET, SOCK_DGRAM, 0), b = socket(AF_INET, SOCK_DGRAM, 0); int one = 1; setsockopt(a, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in la = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
+    if (bind(a, (struct sockaddr *)&la, sizeof la) != 0) { perror("bind"); return 1; }
+    struct sockaddr_in peer = { .sin_family = AF_INET, .sin_port = htons((uint16_t)peer_port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) }, caller; int have = 0, dropped = 0, fwd = 0; uint16_t seq_a = 0, seq_b = 0;
+    for (;;) {
+        struct pollfd p[2] = { { a, POLLIN, 0 }, { b, POLLIN, 0 } }; if (poll(p, 2, 100) <= 0) continue;
+        for (int k = 0; k < 2; k++) if (p[k].revents & POLLIN) {
+            uint8_t buf[1600]; struct sockaddr_in from; socklen_t fl = sizeof from; ssize_t n = recvfrom(k ? b : a, buf, sizeof buf, 0, (struct sockaddr *)&from, &fl); if (n <= 0) continue;
+            if (k == 0) { caller = from; have = 1; }
+            if (n < 12 || (buf[0] & 0xC0) != 0x80) { if (dropped++ < 3) { printf("asterisk-bridge: dropped a packet that is not RTP (first byte %02x, %zd bytes)\n", buf[0], n); fflush(stdout); } continue; }
+            uint16_t s = k == 0 ? seq_a++ : seq_b++; buf[2] = s >> 8; buf[3] = (uint8_t)s; buf[8] = 0x41; buf[9] = 0x53; buf[10] = 0x54; buf[11] = k == 0 ? 0x41 : 0x42;       /* new SSRC and sequence: what a bridge does */
+            if (k == 0) sendto(b, buf, (size_t)n, 0, (struct sockaddr *)&peer, sizeof peer); else if (have) sendto(a, buf, (size_t)n, 0, (struct sockaddr *)&caller, sizeof caller);
+            if (fwd++ == 0) { printf("asterisk-bridge: relaying RTP (rewriting SSRC and sequence)\n"); fflush(stdout); }
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     int port = argc > 1 ? atoi(argv[1]) : 40000;
     if (argc > 2 && !strcmp(argv[2], "plain")) return plain_peer(port);
+    if (argc > 2 && !strcmp(argv[2], "asterisk")) return asterisk_relay(port, argc > 3 ? atoi(argv[3]) : 40000);
     sock = socket(AF_INET, SOCK_DGRAM, 0); int one = 1; setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
     if (bind(sock, (struct sockaddr *)&a, sizeof a) != 0) { perror("bind"); return 1; }

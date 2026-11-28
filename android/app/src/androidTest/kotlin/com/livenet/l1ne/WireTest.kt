@@ -302,6 +302,25 @@ class WireTest {
         assertEquals(1, zs()?.state, "still encrypted"); assertTrue("zrtp-peer: cleared" !in serverLog())
         assertTrue("asking to go clear: 0" in serverLog(), "the peer was not even allowed to ask: we never said we accept it\n${serverLog()}")
     }
+    // An Asterisk-style PBX (1008: bridges the media itself, rewrites RTP headers and drops anything that is not RTP, which is all of ZRTP) and one with direct media on (1009: the same,
+    // then re-INVITEs the phones to talk to each other). ZRTP cannot work through the first; it works as soon as the media goes direct.
+    @Test fun zrtpThroughAnAsteriskStyleBridgeFallsBackToUnencryptedWhenNotRequired() {
+        val a = registered(account("7100", media = Media.ZRTP)); dial(a, "1008"); waitServer("INVITE 1008")
+        waitFor("ZRTP to be given up", 25) { zs()?.state == 2 }
+        assertEquals(1, engine.calls.value.size, "the call goes on")
+        assertTrue("asterisk-bridge: dropped a packet that is not RTP (first byte 10" in serverLog(), "the bridge dropped ZRTP, as Asterisk does")
+        assertTrue("zrtp-peer: secure" !in serverLog())
+        waitFor("the call to be shown as not encrypted", 8) { engine.encryption.value.values.firstOrNull() == com.livenet.l1ne.sip.SipEngine.Security.NONE }
+    }
+    @Test fun zrtpThroughAnAsteriskStyleBridgeEndsTheCallWhenRequired() {
+        val a = registered(account("7100", media = Media.ZRTP) { it.copy(mediaMandatory = true) }); dial(a, "1008"); waitServer("INVITE 1008"); waitFor("the call") { engine.calls.value.isNotEmpty() }
+        waitFor("the call to be ended because ZRTP could not be agreed", 25) { engine.calls.value.isEmpty() }
+    }
+    @Test fun zrtpWorksWhenAnAsteriskStylePbxMovesTheMediaDirectly() {
+        val a = registered(account("7100", media = Media.ZRTP)); dial(a, "1009"); waitServer("INVITE 1009")
+        waitServer("re-INVITE to phone", 5)
+        waitFor("ZRTP secure once the media goes direct", 20) { zs()?.state == 1 }; waitServer("zrtp-peer: secure")
+    }
     @Test fun zrtpRequiredEndsTheCallWhenThePeerHasNoZrtp() {
         val a = registered(account("7100", media = Media.ZRTP) { it.copy(mediaMandatory = true) }); dial(a, "1007"); waitServer("INVITE 1007")
         waitFor("the call") { engine.calls.value.isNotEmpty() }

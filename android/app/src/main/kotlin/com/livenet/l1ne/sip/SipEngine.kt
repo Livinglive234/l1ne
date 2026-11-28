@@ -320,7 +320,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         zrtp.value = zrtp.value + (call to z)
         if (z.state == 3) encryption.value = encryption.value + (call to Security.NONE)          // switched to unencrypted: the screen says so at once, not at the next statistics round
         val acc = store.account(_calls.value.firstOrNull { it.id == call }?.accountID)
-        if (z.state == 2 && acc?.media == Media.ZRTP && acc.mediaMandatory) { showNotice("The call was ended: the other side doesn't support ZRTP, and this account requires it."); hangup(call) }          // required, and the other side has no ZRTP (or it was refused): nothing was sent in the clear
+        if (z.state == 2 && acc?.media == Media.ZRTP && acc.mediaMandatory) { showNotice("The call was ended: the other side doesn't support ZRTP, or the PBX in between doesn't pass it on, and this account requires it."); hangup(call) }          // required, and the other side has no ZRTP (or it was refused): nothing was sent in the clear
     }
     /** Switch a ZRTP call to unencrypted on purpose (only when the other side has said it accepts that). */
     fun goUnencrypted(call: Int): Boolean = Native.nZrtpGoClear(call)

@@ -7,6 +7,8 @@ instance covers every scenario:
              7104: 404 (unknown extension)   7105: 503 (server down)   7106: never answers
   INVITE     1001 answers (200 OK, SDP: first offered codec, SRTP echoed if offered)   1002: 486 Busy   1003: 183 early media, then 200
              1004: rings (180) forever   1005: 404   1006: 603 Decline   1007: answers with media on port 40001: a peer with no ZRTP that plays a higher tone in the clear (when --zrtp-peer is given)
+             1008: Asterisk-style bridge: answers with media on port 40003, a relay that rewrites RTP headers and drops anything that is not RTP (ZRTP), like Asterisk bridging two phones
+             1009: Asterisk with direct media: the same, then re-INVITEs the phone to the ZRTP peer (port 40000) a moment after answering, as direct_media=yes does
              anything else: answered like 1001; its media goes to port 40000, where --zrtp-peer (tests/zrtp/zrtp_peer.c) speaks ZRTP when it is started
              re-INVITE (hold/resume) is answered and logged with its direction; BYE, REFER (with progress reports; a transfer to 7404 fails), INFO, CANCEL, MESSAGE, SUBSCRIBE are answered
   SUBSCRIBE  message-summary: 200, then a NOTIFY with 3 new voicemails
@@ -63,7 +65,7 @@ def user_of(uri):
     m = re.search(r"sips?:([^@;>]+)", uri); return m.group(1) if m else ""
 def contact(host, proto="tcp"): return f"Contact: <sip:pbx@{host}:{args.sip_port};transport={proto}>"
 
-def mport(callee): return 40001 if callee == "1007" else 40000
+def mport(callee): return 40001 if callee == "1007" else 40003 if callee in ("1008", "1009") else 40000
 
 def sdp_answer(offer, host, port=40000):
     m = re.search(r"^m=audio (\d+) (\S+) (.*)$", offer, re.M)
@@ -146,6 +148,13 @@ async def process(text, send, host, proto):
         else:
             await send(reply(180, "Ringing", hs, vias, [contact(host, proto)])); await asyncio.sleep(0.4)
             log("-> 200 OK"); await send(reply(200, "OK", hs, vias, [contact(host, proto)], sdp_answer(body, host, mport(callee))))
+            if callee == "1009":          # direct media: once answered, tell the phone to send to the other phone itself
+                async def direct(offer=body, c=hs.get("contact", ""), frm=hs["to"] + ";tag=" + TAG, to=hs["from"], call=cid, h=host):
+                    await asyncio.sleep(1.5); log("-> re-INVITE to phone (direct media: media now goes to the other phone)")
+                    dialogs[call] = {"callee": "1009", "ours": True, "target": uri_of(c), "from": frm}
+                    await send(f"INVITE {uri_of(c)} SIP/2.0\r\nVia: SIP/2.0/{proto.upper()} {h}:{args.sip_port};branch=z9hG4bK-{uuid.uuid4().hex[:10]}\r\nMax-Forwards: 70\r\nFrom: {frm}\r\nTo: {to}\r\n"
+                               f"Call-ID: {call}\r\nCSeq: 7001 INVITE\r\n{contact(h, proto)}\r\nContent-Type: application/sdp\r\nContent-Length: {len(sdp_answer(offer, h, 40000).encode())}\r\n\r\n" + sdp_answer(offer, h, 40000))
+                asyncio.create_task(direct())
     elif method == "ACK": log("ACK")
     elif method == "BYE": log("BYE"); dialogs.pop(hs["call-id"], None); await send(reply(200, "OK", hs, vias))
     elif method == "CANCEL": log("CANCEL"); await send(reply(200, "OK", hs, vias))
@@ -253,7 +262,7 @@ async def main():
     await loop.create_datagram_endpoint(Stun, local_addr=(args.host, args.stun_port))
     await asyncio.start_server(http, args.host, args.http_port)
     if args.zrtp_peer:                                   # a media peer that speaks ZRTP on 40000; what it prints goes into the log
-        for port, mode in (("40000", ""), ("40001", "plain")):         # 40001 is 1007's media: a peer with no ZRTP that answers in the clear with a higher tone
+        for port, mode in (("40000", ""), ("40001", "plain"), ("40003", "asterisk")):         # 40001 is 1007's media: a peer with no ZRTP that answers in the clear with a higher tone
             proc = await asyncio.create_subprocess_exec(*[a for a in (args.zrtp_peer, port, mode) if a], stdout=asyncio.subprocess.PIPE)
             async def pump(pr=proc):
                 while (line := await pr.stdout.readline()): log(line.decode().strip())

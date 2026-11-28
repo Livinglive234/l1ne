@@ -350,7 +350,7 @@ final class SIPEngine: ObservableObject {
         if z.state == 3 { encryption[call] = CallSecurity.none }          // switched to unencrypted: the screen says so at once, not at the next statistics round
         let account = calls.first { $0.id == call }?.accountID.flatMap { AccountStore.shared.account($0) }
         if z.state == 2, account?.media == .zrtp, account?.mediaMandatory == true {
-            showNotice("The call was ended: the other side doesn't support ZRTP, and this account requires it.")
+            showNotice("The call was ended: the other side doesn't support ZRTP, or the PBX in between doesn't pass it on, and this account requires it.")
             hangup(call)
         }          // required, and the other side has none (or it was refused): nothing was sent in the clear
     }

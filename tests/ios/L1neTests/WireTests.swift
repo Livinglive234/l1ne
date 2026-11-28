@@ -321,6 +321,27 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(zrtpState()?.state, 1, "still encrypted"); XCTAssertFalse(serverLog().contains("zrtp-peer: cleared"))
         XCTAssertTrue(serverLog().contains("asking to go clear: 0"), "the peer was not even allowed to ask: we never said we accept it\n\(serverLog())")
     }
+    // An Asterisk-style PBX (1008: bridges the media itself, rewrites RTP headers and drops anything that is not RTP, which is all of ZRTP) and one with direct media on (1009: the same,
+    // then re-INVITEs the phones to talk to each other). ZRTP cannot work through the first; it works as soon as the media goes direct.
+    func testZrtpThroughAnAsteriskStyleBridgeFallsBackToUnencryptedWhenNotRequired() throws {
+        let a = try registered(account("7100", media: .zrtp)); dial(a, "1008"); try waitServer("INVITE 1008")
+        try waitFor("ZRTP to be given up", seconds: 25) { zrtpState()?.state == 2 }
+        XCTAssertEqual(engine.calls.count, 1, "the call goes on")
+        XCTAssertTrue(serverLog().contains("asterisk-bridge: dropped a packet that is not RTP (first byte 10"), "the bridge dropped ZRTP, as Asterisk does")
+        XCTAssertFalse(serverLog().contains("zrtp-peer: secure"))
+        try waitFor("the call to be shown as not encrypted") { engine.calls.first.flatMap { engine.encryption[$0.id] } == SIPEngine.CallSecurity.none }
+    }
+    func testZrtpThroughAnAsteriskStyleBridgeEndsTheCallWhenRequired() throws {
+        let a = try registered(account("7100", media: .zrtp) { $0.mediaMandatory = true }); dial(a, "1008"); try waitServer("INVITE 1008"); try waitFor("the call") { !engine.calls.isEmpty }
+        try waitFor("the call to be ended because ZRTP could not be agreed", seconds: 25) { engine.calls.isEmpty }
+        XCTAssertTrue(serverSaw("BYE")); XCTAssertNotNil(engine.notice)
+    }
+    func testZrtpWorksWhenAnAsteriskStylePbxMovesTheMediaDirectly() throws {
+        let a = try registered(account("7100", media: .zrtp)); dial(a, "1009"); try waitServer("INVITE 1009")
+        try waitServer("re-INVITE to phone", seconds: 5)
+        try waitFor("ZRTP secure once the media goes direct", seconds: 20) { zrtpState()?.state == 1 }
+        try waitServer("zrtp-peer: secure")
+    }
     func testZrtpRequiredEndsTheCallWhenThePeerHasNoZrtp() throws {
         let a = try registered(account("7100", media: .zrtp) { $0.mediaMandatory = true }); dial(a, "1007"); try waitServer("INVITE 1007"); try waitFor("the call") { !engine.calls.isEmpty }
         try waitFor("the call to be ended because ZRTP never came", seconds: 25) { engine.calls.isEmpty }
