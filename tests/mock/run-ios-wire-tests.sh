@@ -17,6 +17,8 @@ ZP=""; if cc -std=gnu11 -I"$(brew --prefix openssl 2>/dev/null || echo /usr)/inc
 python3 "$HERE/pbx.py" $ZP > /tmp/l1ne-pbx.log 2>&1 & PBX=$!
 sleep 1
 set +e
+# the simulator's CallKit ends calls nobody touches; the wire tests drive the engine directly, so the app does not report their calls to it
+export TEST_RUNNER_L1NE_NOCALLKIT=1
 xcodebuild test -project L1ne.xcodeproj -scheme L1ne -destination "id=$UDID" -only-testing:${ONLY:-L1neTests} -derivedDataPath "${DERIVED:-/tmp/l1ne-dd}" > /tmp/l1ne-xcodebuild.log 2>&1
 STATUS=$?
 set -e

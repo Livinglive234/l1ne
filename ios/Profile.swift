@@ -91,6 +91,7 @@ struct ProfileView: View {
                 }
                 .listRowBackground(Theme.surface)
             }
+            .refreshable { engine.refreshRegistrations(); try? await Task.sleep(nanoseconds: 1_500_000_000) }          // pull down: sign in again everywhere
             .confirmationDialog("Remove \(removing?.title ?? "this account")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
                 Button("Remove account", role: .destructive) { if let a = removing { store.removeCompletely(a.id, engine: engine) }; removing = nil }
             } message: { Text("Its chats and call history on this phone are deleted too.") }

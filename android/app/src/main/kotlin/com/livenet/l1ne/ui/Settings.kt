@@ -233,14 +233,16 @@ private fun RecordingsScreen(onBack: () -> Unit) {
 
 @Composable
 fun AccountsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
-    val app = LocalApp.current; val accounts by app.store.accounts.collectAsState(); val reg by app.engine.registration.collectAsState(); val sel by app.store.selectedId.collectAsState()
+    val scope = rememberCoroutineScope(); val app = LocalApp.current; val accounts by app.store.accounts.collectAsState(); val reg by app.engine.registration.collectAsState(); val sel by app.store.selectedId.collectAsState()
     val addAccount = LocalAddAccount.current
     var removing by remember { mutableStateOf<com.livenet.l1ne.core.Account?>(null) }       // set by a swipe: nothing is removed until the question is answered
     BackHandler(onBack = onBack)
     removing?.let { a -> AlertDialog({ removing = null }, containerColor = L1neColors.SheetBg, title = { Text("Remove ${a.title}?") }, text = { Text("Its chats and call history on this phone are deleted too.") },
         confirmButton = { TextButton({ app.removeAccountCompletely(a.id); removing = null }) { Text("Remove account", color = L1neColors.Danger) } }, dismissButton = { TextButton({ removing = null }) { Text("Cancel") } }) }
+    var refreshing by remember { mutableStateOf(false) }
     PageScaffold("Accounts", onBack) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(refreshing, { refreshing = true; app.engine.refreshRegistrations(); scope.launch { kotlinx.coroutines.delay(1500); refreshing = false } }, Modifier.padding(pad).fillMaxSize()) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
             Card {
                 accounts.forEach { a ->
                     val status = reg[a.id]; val ok = status == "Registered"; val chosen = ((sel ?: accounts.firstOrNull()?.id) == a.id)      // reads the watched selection, so the tick moves as soon as you switch
@@ -259,6 +261,7 @@ fun AccountsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
                 }
                 NavRow("Add account", icon = Icons.Filled.AddCircle) { addAccount() }
             }
+        }
         }
     }
 }

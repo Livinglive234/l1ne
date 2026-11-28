@@ -47,6 +47,9 @@ final class CallKitManager: NSObject, CXProviderDelegate {
     // MARK: SIPEngine -> system
 
     func reportIncoming(_ id: Int32, name: String, address: String) {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["L1NE_NOCALLKIT"] != nil { return }     // tests/mock: the simulator's CallKit ends calls nobody touches, which made the screen-free wire tests flaky
+        #endif
         guard uuids[id] == nil else { return }
         let u = uuid(id)
         let up = CXCallUpdate()

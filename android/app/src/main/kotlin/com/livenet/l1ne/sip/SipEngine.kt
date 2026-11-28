@@ -177,6 +177,13 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         Native.nDelAccount(pj)
     }
 
+    /** Pull to refresh on the accounts screen: every switched-on account registers again, calls in progress are not touched; an account that never got into PJSIP is added now. */
+    fun refreshRegistrations() {
+        for (a in store.accounts.value.filter { it.enabled }) {
+            val pj = pjAcc[a.id]
+            if (pj != null) { setReg(a.id, "Registering…"); Native.nRefreshReg(pj) } else register(a)
+        }
+    }
     fun registerAll() = store.accounts.value.forEach { register(it) }
     /** Registers the accounts that are not registered with PJSIP yet and leaves the rest alone. Starting the service or the activity must use this,
      *  not registerAll(): that deletes and re-adds every account, which ends any call in progress (and every call start refreshes the service). */

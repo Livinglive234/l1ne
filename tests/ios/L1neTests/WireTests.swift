@@ -231,6 +231,14 @@ final class WireTests: XCTestCase {
         engine.hangup(99); engine.sendDTMF(98, "5")                 // a wrong id while a real call is up
         XCTAssertEqual(engine.calls.count, 1, "the real call is untouched")
     }
+    func testPullToRefreshRegistersAgainWithoutTouchingACall() throws {
+        let a = try registered(account("7100")); dial(a, "1001"); try waitServer("INVITE 1001"); try waitFor("the call") { !engine.calls.isEmpty }
+        let before = serverLog().components(separatedBy: "REGISTER 7100 -> 200 OK").count
+        engine.refreshRegistrations()
+        try waitFor("a new registration") { serverLog().components(separatedBy: "REGISTER 7100 -> 200 OK").count > before }
+        try waitFor("registered again") { status(a) == "Registered" }
+        XCTAssertEqual(engine.calls.count, 1, "the call in progress is not touched")
+    }
     func testRecentsGroupsCallsOfTheSameKindWithinAnHour() {
         let now = Date()
         func rec(_ peer: String, _ d: CallRecord.Direction, _ minsAgo: Double) -> CallRecord { CallRecord(date: now.addingTimeInterval(-minsAgo * 60), peer: peer, accountID: nil, direction: d, duration: 5) }

@@ -77,7 +77,7 @@ static int asterisk_relay(int port, int peer_port) {
         struct pollfd p[2] = { { a, POLLIN, 0 }, { b, POLLIN, 0 } }; if (poll(p, 2, 100) <= 0) continue;
         for (int k = 0; k < 2; k++) if (p[k].revents & POLLIN) {
             uint8_t buf[1600]; struct sockaddr_in from; socklen_t fl = sizeof from; ssize_t n = recvfrom(k ? b : a, buf, sizeof buf, 0, (struct sockaddr *)&from, &fl); if (n <= 0) continue;
-            if (k == 0) { caller = from; have = 1; }
+            if (k == 0) { if (!have || from.sin_port != caller.sin_port) { dropped = 0; fwd = 0; } caller = from; have = 1; }       /* a new caller starts the counts again */
             if (n < 12 || (buf[0] & 0xC0) != 0x80) { if (dropped++ < 3) { printf("asterisk-bridge: dropped a packet that is not RTP (first byte %02x, %zd bytes)\n", buf[0], n); fflush(stdout); } continue; }
             uint16_t s = k == 0 ? seq_a++ : seq_b++; buf[2] = s >> 8; buf[3] = (uint8_t)s; buf[8] = 0x41; buf[9] = 0x53; buf[10] = 0x54; buf[11] = k == 0 ? 0x41 : 0x42;       /* new SSRC and sequence: what a bridge does */
             if (k == 0) sendto(b, buf, (size_t)n, 0, (struct sockaddr *)&peer, sizeof peer); else if (have) sendto(a, buf, (size_t)n, 0, (struct sockaddr *)&caller, sizeof caller);

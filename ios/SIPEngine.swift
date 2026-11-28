@@ -400,6 +400,16 @@ final class SIPEngine: ObservableObject {
         for a in store.accounts { register(a, secret: store.secret(a.id)) }
     }
 
+    /// Pull to refresh on the accounts screen: asks every switched-on account's server to register again, without touching calls in progress; an account that never got into PJSIP is added now.
+    func refreshRegistrations() {
+        guard started else { return }
+        let store = AccountStore.shared
+        for a in store.accounts where a.enabled {
+            if let pj = pjAccounts[a.id] { registration[a.id] = "Registering…"; _ = pjsua_acc_set_registration(pj, 1) }
+            else { register(a, secret: store.secret(a.id)) }
+        }
+    }
+
     func networkChanged() {
         guard started else { return }
         unansweredAtNetworkChange = Set(calls.filter { !$0.connected && !$0.incoming }.map(\.id))

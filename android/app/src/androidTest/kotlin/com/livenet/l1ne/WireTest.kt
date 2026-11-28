@@ -271,6 +271,14 @@ class WireTest {
         N.nHangup(99); N.nStats(98)                                  // a wrong id while a real call is up
         assertEquals(1, engine.calls.value.size, "the real call is untouched")
     }
+    @Test fun pullToRefreshRegistersAgainWithoutTouchingACall() {
+        val a = registered(account("7100")); dial(a, "1001"); waitServer("INVITE 1001"); waitFor("the call") { engine.calls.value.isNotEmpty() }
+        val before = serverLog().split("REGISTER 7100 -> 200 OK").size
+        main { engine.refreshRegistrations() }
+        waitFor("a new registration") { serverLog().split("REGISTER 7100 -> 200 OK").size > before }
+        waitFor("registered again") { status(a) == "Registered" }
+        assertEquals(1, engine.calls.value.size, "the call in progress is not touched")
+    }
     // ZRTP over ICE and TURN is tested on iOS (WireTests: testZrtpAgreesKeysWithIceOn / ...AndTurnOn). The Android emulator cannot run it: its network is IPv6-first,
     // so the offer's default address is an IPv6 one the IPv4 mock peer cannot be reached from (IPv6 is chosen once, at start-up, so a test cannot switch it off).
     // GoClear (switching an encrypted call to unencrypted on purpose), against the same peer, which accepts it

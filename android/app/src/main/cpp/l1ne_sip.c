@@ -197,6 +197,7 @@ JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nMute(JNIEnv *e, jclass 
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nHold(JNIEnv *e, jclass c, jint call, jboolean on) {
     (void)e; (void)c; reg_thread(); if (!live(call)) return JNI_FALSE; return (on ? pjsua_call_set_hold(call, NULL) : pjsua_call_reinvite(call, PJSUA_CALL_UNHOLD, NULL)) == PJ_SUCCESS;
 }
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nRefreshReg(JNIEnv *e, jclass c, jint acc) { (void)e; (void)c; reg_thread(); if (acc >= 0 && acc < PJSUA_MAX_ACC && pjsua_acc_is_valid(acc)) pjsua_acc_set_registration(acc, PJ_TRUE); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nIpChange(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); pjsua_ip_change_param p; pjsua_ip_change_param_default(&p); pjsua_handle_ip_change(&p); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nSound(JNIEnv *e, jclass c, jboolean on) {
     (void)e; (void)c; reg_thread(); if (on) pjsua_set_snd_dev(PJMEDIA_AUD_DEFAULT_CAPTURE_DEV, PJMEDIA_AUD_DEFAULT_PLAYBACK_DEV); else pjsua_set_no_snd_dev();
