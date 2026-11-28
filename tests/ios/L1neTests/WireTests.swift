@@ -231,6 +231,64 @@ final class WireTests: XCTestCase {
         engine.hangup(99); engine.sendDTMF(98, "5")                 // a wrong id while a real call is up
         XCTAssertEqual(engine.calls.count, 1, "the real call is untouched")
     }
+    // MARK: conference calls and call waiting
+    private func twoCalls() throws -> (Account, Int32, Int32) {
+        _ = pjsua_set_null_snd_dev()                  // the bridge only processes connections on the sound device's clock, and the simulator has no sound device
+        let a = try registered(account("7100")); dial(a, "1001"); try waitFor("the first call to be answered") { engine.calls.first?.connected == true }
+        let first = engine.calls[0].id
+        dial(a, "1001"); try waitFor("the second call to be answered") { engine.calls.count == 2 && engine.calls.allSatisfy { $0.connected } }
+        let second = engine.calls.first { $0.id != first }!.id
+        return (a, first, second)
+    }
+    func testASecondCallPutsTheFirstOnHoldAndMergeJoinsThemInOneConference() throws {
+        let (_, first, second) = try twoCalls()
+        try waitFor("the first call to be on hold") { engine.held.contains(first) }
+        XCTAssertTrue(engine.canMerge); XCTAssertTrue(engine.conference.isEmpty)
+        engine.mergeCalls()
+        XCTAssertEqual(Set(engine.conference), [first, second])
+        try waitFor("both calls to be live again") { engine.held.isEmpty }
+        try waitFor("the calls to hear each other") { l1ne_conf_is_connected(first, second) != 0 && l1ne_conf_is_connected(second, first) != 0 }
+        XCTAssertFalse(engine.canMerge, "everything is merged already")
+        XCTAssertTrue(serverLog().contains("dir=sendonly") && serverLog().contains("dir=sendrecv"), "the first call was put on hold and then resumed")
+    }
+    func testMuteAndHoldApplyToTheWholeConferenceAndAMemberLeavingLeavesTheOther() throws {
+        let (_, first, second) = try twoCalls()
+        engine.mergeCalls(); try waitFor("the conference") { engine.held.isEmpty && l1ne_conf_is_connected(first, second) != 0 }
+        engine.toggleMute(first); XCTAssertEqual(engine.muted, [first, second], "the microphone is off for every member")
+        engine.toggleMute(second); XCTAssertTrue(engine.muted.isEmpty)
+        engine.toggleHold(first); try waitFor("the conference to be on hold") { engine.held == [first, second] }
+        engine.toggleHold(second); try waitFor("the conference to be resumed") { engine.held.isEmpty }
+        engine.hangup(first)
+        try waitFor("one member to leave") { engine.calls.count == 1 }
+        XCTAssertTrue(engine.conference.isEmpty, "with one call left it is an ordinary call again"); XCTAssertEqual(engine.calls.first?.id, second)
+    }
+    private func callWaiting() throws -> (Account, Int32, Int32) {
+        let a = try registered(account("7100")); dial(a, "1001"); try waitFor("the call to be answered") { engine.calls.first?.connected == true }
+        let first = engine.calls[0].id
+        _ = http("/invite?user=7100"); try waitFor("a second, incoming call") { engine.calls.count == 2 && engine.waitingCall != nil }
+        return (a, first, engine.waitingCall!.id)
+    }
+    func testCallWaitingOffersTheCallAndDeclineLeavesTheCurrentCallAlone() throws {
+        let (_, first, waiting) = try callWaiting()
+        XCTAssertNotEqual(first, waiting); XCTAssertFalse(engine.calls.first { $0.id == first }!.incoming)
+        engine.hangup(waiting)
+        try waitFor("the waiting call to end") { engine.calls.count == 1 }
+        XCTAssertEqual(engine.calls.first?.id, first); XCTAssertTrue(engine.calls[0].connected); XCTAssertFalse(engine.held.contains(first)); XCTAssertNil(engine.waitingCall)
+    }
+    func testCallWaitingHoldAndAcceptPutsTheCurrentCallOnHold() throws {
+        let (_, first, waiting) = try callWaiting()
+        engine.answer(waiting)
+        try waitFor("the waiting call to be answered") { engine.calls.first { $0.id == waiting }?.connected == true }
+        try waitFor("the first call to be on hold") { engine.held.contains(first) }
+        XCTAssertEqual(engine.calls.count, 2); XCTAssertNil(engine.waitingCall)
+        XCTAssertTrue(engine.canMerge, "the two can be merged")
+    }
+    func testCallWaitingEndAndAcceptEndsTheCurrentCall() throws {
+        let (_, first, waiting) = try callWaiting()
+        engine.answerEndingCurrent(waiting)
+        try waitFor("the first call to end and the waiting one to be answered") { engine.calls.count == 1 && engine.calls.first?.id == waiting && engine.calls[0].connected }
+        XCTAssertFalse(engine.calls.contains { $0.id == first })
+    }
     func testPullToRefreshRegistersAgainWithoutTouchingACall() throws {
         let a = try registered(account("7100")); dial(a, "1001"); try waitServer("INVITE 1001"); try waitFor("the call") { !engine.calls.isEmpty }
         let before = serverLog().components(separatedBy: "REGISTER 7100 -> 200 OK").count

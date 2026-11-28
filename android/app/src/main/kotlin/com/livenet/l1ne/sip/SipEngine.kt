@@ -104,6 +104,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
                 updateAudio(); updateRingback()
                 if (ci.ended) {
                     val zrtpEnded = zrtp.value[a]; val encEnded = encryption.value[a]
+                    Native.nConfRemove(a); syncConference()          // a member left: the others carry on, and with one left it is an ordinary call again
                     muted.value -= a; held.value -= a; zrtp.value -= a; encryption.value -= a; autoAnswered.value -= a; muteWhenActive.remove(a)          // a finished call leaves nothing behind (call ids are reused, so the next call would start with its label)
                     val mine = old ?: ci; val byYou = a in userEnded; userEnded.remove(a)
                     val dir = when { !mine.incoming -> com.livenet.l1ne.data.Direction.OUTGOING
@@ -251,9 +252,34 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
 
     /** The mute button on a headset or the system call UI: make the call match it. */
     fun setMuted(id: Int, on: Boolean) { if ((id in muted.value) != on) toggleMute(id) }
-    fun toggleMute(id: Int) { val on = id !in muted.value; Native.nMute(id, on); muted.value = if (on) muted.value + id else muted.value - id }
+    fun toggleMute(id: Int) {
+        val on = id !in muted.value
+        if (id in conference.value) { Native.nConfMute(on); muted.value = if (on) muted.value + conference.value else muted.value - conference.value.toSet(); return }          // the microphone is off or on for the whole conference
+        Native.nMute(id, on); muted.value = if (on) muted.value + id else muted.value - id
+    }
     private val holdWanted = HashMap<Int, Boolean>()          // what the last tap on hold / resume asked for, until PJSIP has done it
-    fun toggleHold(id: Int) = setHold(id, !(holdWanted[id] ?: (id in held.value)))
+    fun toggleHold(id: Int) {
+        val on = !(holdWanted[id] ?: (id in held.value))
+        if (id in conference.value) conference.value.forEach { setHold(it, on) } else setHold(id, on)          // a conference is held and resumed as one
+    }
+
+    // ---- conference calls and call waiting ----
+    /** The calls that are merged: they hear each other, and you hear and speak to all of them. Empty when there is no conference. */
+    val conference = MutableStateFlow<List<Int>>(emptyList())
+    private fun syncConference() { conference.value = Native.nConfMembers().toList() }
+    /** Whether "merge" does something: two or more connected calls that are not already all in one conference. */
+    val canMerge: Boolean get() { val a = _calls.value.filter { it.active }; return a.size >= 2 && !a.all { it.id in conference.value } }
+    /** Merges every connected call into one conference (calls on hold are resumed). Each one's audio is joined as soon as its media is up. */
+    fun mergeCalls() {
+        val ids = _calls.value.filter { it.active }.map { it.id }; if (ids.size < 2) return
+        ids.filter { it in held.value }.forEach { setHold(it, false) }
+        Native.nConfSet(ids.toIntArray()); syncConference()
+        if (currentId.value !in ids) currentId.value = ids.first()
+    }
+    /** An incoming call while another call is going on: hold the current call and accept, end it and accept, or decline. */
+    val waitingCall: CallInfo? get() = if (_calls.value.any { it.active }) _calls.value.firstOrNull { it.incoming && !it.active } else null
+    /** "End & accept": the live call ends, the waiting one is answered. */
+    fun answerEndingCurrent(id: Int) { _calls.value.firstOrNull { it.active && it.id != id }?.let { hangup(it.id) }; answer(id) }
 
     /** PJSIP refuses a hold or resume while the previous one is still being negotiated (two quick taps), so this tries again shortly until it goes
      *  through, and [held] only changes once it has. Otherwise the button would say "resumed" with the call still on hold. */
@@ -347,7 +373,16 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
             encryption.value = encryption.value + (c.id to if (zrtp.value[c.id]?.state == 3) Security.NONE else if (f.getOrNull(6) == "1") Security.ZRTP else if (f[4] == "1") (if (f[5] == "1") Security.DTLS else Security.SRTP) else if (acc?.media == Media.NONE || (acc?.media == Media.ZRTP && zrtp.value[c.id]?.state == 2)) Security.NONE else Security.UNKNOWN)
         }
     }
-    fun switchTo(id: Int) { _calls.value.filter { it.id != id && it.active && it.id !in held.value }.forEach { toggleHold(it.id) }; if (id in held.value) toggleHold(id); currentId.value = id }
+    fun switchTo(id: Int) {
+        if (id in conference.value) {                                   // a conference is one unit: switching to a member brings all of it back
+            _calls.value.filter { it.active && it.id !in conference.value && it.id !in held.value }.forEach { toggleHold(it.id) }
+            conference.value.filter { it in held.value }.forEach { setHold(it, false) }
+            Native.nConfApply()
+        } else {
+            _calls.value.filter { it.id != id && it.active && it.id !in held.value }.forEach { toggleHold(it.id) }; if (id in held.value) toggleHold(id)
+        }
+        currentId.value = id
+    }
     val currentId = MutableStateFlow<Int?>(null)
     private val connectedAt = HashMap<Int, Long>()
     /** Seconds the call has been connected, counted from when it was first seen connected. */

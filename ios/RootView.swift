@@ -295,7 +295,12 @@ struct CallScreen: View {
             .padding(.horizontal, 18).padding(.top, 8)
 
             VStack(spacing: 8) {
+                if engine.conference.contains(c.id) {                                       // merged calls: one screen for all of them
+                    Text("Conference call").font(.system(size: 36, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+                    Text(engine.conference.compactMap { id in engine.calls.first { $0.id == id }?.remote }.joined(separator: ", ")).font(.callout).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineLimit(3)
+                } else {
                 Text(c.remote).font(.system(size: 36, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+                }
                 if let since = c.since {
                     TimelineView(.periodic(from: since, by: 1)) { ctx in
                         let s = Int(ctx.date.timeIntervalSince(since))
@@ -346,6 +351,7 @@ struct CallScreen: View {
             }
             .padding(.horizontal, 24).padding(.top, 28)
 
+            if let w = engine.waitingCall { waitingBanner(w).padding(.horizontal, 20).padding(.top, 12) }
             Spacer()
             if c.connected || !c.incoming { buttons(c) }
             Spacer()
@@ -380,6 +386,21 @@ struct CallScreen: View {
         }
     }
 
+    /// Call waiting: someone calls while this call is going on.
+    private func waitingBanner(_ w: SIPEngine.CallInfo) -> some View {
+        VStack(spacing: 10) {
+            Text("\(w.remote) is calling").font(.headline).lineLimit(1)
+            HStack(spacing: 8) {
+                Button("Decline") { engine.hangup(w.id) }.buttonStyle(.bordered).tint(Theme.danger)
+                Button("Hold & accept") { engine.answer(w.id) }.buttonStyle(.borderedProminent).tint(Theme.brand)
+                Button("End & accept") { engine.answerEndingCurrent(w.id) }.buttonStyle(.bordered).tint(Theme.danger)
+            }
+            .font(.footnote)
+        }
+        .padding(14).frame(maxWidth: .infinity).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain).accessibilityLabel("Call waiting")
+    }
+
     // MARK: the six buttons
 
     private func buttons(_ c: SIPEngine.CallInfo) -> some View {
@@ -388,7 +409,8 @@ struct CallScreen: View {
             roundButton("mic.slash.fill", "mute", on: engine.muted.contains(c.id), enabled: live) { engine.toggleMute(c.id) }
             roundButton("circle.grid.3x3.fill", "keypad", enabled: live) { showKeypad = true }
             audioButton()
-            roundButton("plus", "add call", enabled: live) { router.callMinimized = true; router.tab = .keypad }
+            if engine.canMerge { roundButton("arrow.triangle.merge", "merge", enabled: live) { engine.mergeCalls() } }
+            else { roundButton("plus", "add call", enabled: live) { router.callMinimized = true; router.tab = .keypad } }
             roundButton(engine.held.contains(c.id) ? "play.fill" : "pause.fill", engine.held.contains(c.id) ? "resume" : "hold",
                         on: engine.held.contains(c.id), enabled: live) { engine.toggleHold(c.id) }
             moreMenu(c)
@@ -582,7 +604,8 @@ struct CallsListSheet: View {
 
     private func status(_ c: SIPEngine.CallInfo) -> String {
         if !c.connected { return c.incoming ? "Incoming" : c.state }
-        return engine.held.contains(c.id) ? "On hold" : "Active"
+        let base = engine.held.contains(c.id) ? "On hold" : "Active"
+        return engine.conference.contains(c.id) ? "\(base) · in the conference" : base
     }
 }
 

@@ -543,11 +543,50 @@ final class SIPEngine: ObservableObject {
         for c in calls where c.id != id && c.connected && !held.contains(c.id) { toggleHold(c.id) }
     }
 
-    /// Makes one call the live one and puts the others on hold.
+    /// Makes one call the live one and puts the others on hold. A conference is one unit: switching to a member brings the whole conference back.
     func switchTo(_ id: Int32) {
-        holdOthers(except: id)
-        if held.contains(id) { toggleHold(id) }
+        if conference.contains(id) {
+            for c in calls where c.connected && !conference.contains(c.id) && !held.contains(c.id) { toggleHold(c.id) }
+            for m in conference where held.contains(m) { setHold(m, on: false) }
+            l1ne_conf_apply()
+        } else {
+            holdOthers(except: id)
+            if held.contains(id) { toggleHold(id) }
+        }
         currentCallID = id
+    }
+
+    // MARK: conference calls and call waiting
+
+    /// The calls that are merged: they hear each other, and you hear and speak to all of them. Empty when there is no conference.
+    @Published private(set) var conference: [Int32] = []
+    private func syncConference() {
+        var out = [Int32](repeating: 0, count: Int(L1NE_CONF_MAX))
+        let n = Int(l1ne_conf_members(&out))
+        conference = Array(out.prefix(n))
+    }
+    /// Whether "merge" does something: two or more connected calls that are not already all in one conference.
+    var canMerge: Bool {
+        let connected = calls.filter { $0.connected }
+        return connected.count >= 2 && !connected.allSatisfy { conference.contains($0.id) }
+    }
+    /// Merges every connected call into one conference (calls on hold are resumed). Their audio is joined as soon as each one's media is up.
+    func mergeCalls() {
+        let ids = calls.filter { $0.connected && live($0.id) }.map(\.id)
+        guard ids.count >= 2 else { return }
+        for id in ids where held.contains(id) { setHold(id, on: false) }
+        let arr = ids.map { Int32($0) }
+        arr.withUnsafeBufferPointer { l1ne_conf_set($0.baseAddress, Int32(arr.count)) }
+        syncConference()
+        l1ne_conf_apply()
+        if let cur = currentCallID, ids.contains(cur) {} else { currentCallID = ids.first }
+    }
+    /// An incoming call while another call is going on: the person can hold the current call and accept, end it and accept, or decline.
+    var waitingCall: CallInfo? { calls.contains(where: { $0.connected }) ? calls.first(where: { $0.incoming && !$0.connected }) : nil }
+    /// "End & accept": the live call ends, the waiting one is answered.
+    func answerEndingCurrent(_ id: Int32) {
+        if let cur = calls.first(where: { $0.connected && $0.id != id }) { hangup(cur.id) }
+        answer(id)
     }
 
     func hangup(_ id: Int32) {
@@ -566,6 +605,12 @@ final class SIPEngine: ObservableObject {
     func hangupAll() { for c in calls { userEnded.insert(c.id) }; pjsua_call_hangup_all() }
 
     func toggleMute(_ id: Int32) {
+        if conference.contains(id) {                                     // the microphone is off or on for the whole conference
+            let on = !muted.contains(id)
+            l1ne_conf_mute(on ? 1 : 0)
+            for m in conference { if on { muted.insert(m) } else { muted.remove(m) } }
+            return
+        }
         var ci = pjsua_call_info()
         guard live(id), pjsua_call_get_info(id, &ci) == 0, ci.conf_slot >= 0 else { return }
         if muted.contains(id) { pjsua_conf_connect(0, ci.conf_slot); muted.remove(id) }
@@ -574,7 +619,11 @@ final class SIPEngine: ObservableObject {
 
     private var holdWanted: [Int32: Bool] = [:]          // what the last tap on hold / resume asked for, until PJSIP has done it
 
-    func toggleHold(_ id: Int32) { setHold(id, on: !(holdWanted[id] ?? held.contains(id))) }
+    func toggleHold(_ id: Int32) {
+        let on = !(holdWanted[id] ?? held.contains(id))
+        if conference.contains(id) { for m in conference { setHold(m, on: on) } }          // a conference is held and resumed as one
+        else { setHold(id, on: on) }
+    }
 
     /// PJSIP refuses a hold or resume while the previous one is still being negotiated (two quick taps), so this tries again shortly
     /// until it goes through, and `held` only changes once it has. Otherwise the button would say "resumed" with the call still on hold.
@@ -757,6 +806,7 @@ final class SIPEngine: ObservableObject {
             }
             if let rec = recorders.removeValue(forKey: call) { pjsua_recorder_destroy(rec) }
             recording.remove(call); muted.remove(call); held.remove(call)
+            _ = l1ne_conf_remove(Int32(call)); syncConference()              // a member left: the others carry on, and with one left it is no longer a conference
             calls.removeAll { $0.id == call }
             callEnded(call)
             CallKitManager.shared.reportEnded(call)
@@ -845,6 +895,7 @@ final class SIPEngine: ObservableObject {
         if ci.role == PJSIP_ROLE_UAC && ci.state == PJSIP_INV_STATE_EARLY && !AppSettings.shared.acceptEarlyMedia { return }
         pjsua_conf_connect(ci.conf_slot, 0)
         if !muted.contains(call) { pjsua_conf_connect(0, ci.conf_slot) }
+        l1ne_conf_apply()                                                                    // a member whose media just came up joins the others
         if ci.state == PJSIP_INV_STATE_CONFIRMED && AppSettings.shared.autoRecord { startRecording(call) }
     }
 

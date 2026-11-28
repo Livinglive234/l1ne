@@ -29,6 +29,13 @@ object Native {
     @JvmStatic external fun nZrtpVerified(call: Int, on: Boolean)    // the user compared the code (true), or it did not match (false)
     @JvmStatic external fun nHold(call: Int, on: Boolean): Boolean
     @JvmStatic external fun nRefreshReg(acc: Int)                     // register again (a refresh), without touching calls
+    @JvmStatic external fun nConfSet(calls: IntArray)                 // the calls merged into a conference (fewer than two clears it)
+    @JvmStatic external fun nNullSound()                              // tests: a null sound device, so the conference bridge has a clock
+    @JvmStatic external fun nConfApply()
+    @JvmStatic external fun nConfRemove(call: Int): Boolean           // true when the conference is over
+    @JvmStatic external fun nConfMute(on: Boolean)
+    @JvmStatic external fun nConfMembers(): IntArray
+    @JvmStatic external fun nConfConnected(from: Int, to: Int): Boolean
     @JvmStatic external fun nIpChange()
     @JvmStatic external fun nSound(on: Boolean)
     @JvmStatic external fun nSendText(acc: Int, to: String, text: String, tag: Int): Int

@@ -80,7 +80,11 @@ class L1neConnection(val callId: Int, private val app: L1neApplication) : Connec
     override fun onAbort() { engine.hangup(callId) }
     /** A headset or car button was used to mute or unmute (Android 12 and later tell us). */
     override fun onMuteStateChanged(isMuted: Boolean) { engine.setMuted(callId, isMuted) }
-    override fun onHold() { if (callId !in engine.held.value) engine.toggleHold(callId) }
+    override fun onHold() {
+        // Telecom puts the other call on hold whenever one becomes active. The members of a merged conference are live together, so while the conference is what is live that request is ignored
+        if (callId in engine.conference.value && engine.calls.value.none { it.active && it.id !in engine.conference.value && it.id !in engine.held.value }) { setActive(); return }
+        if (callId !in engine.held.value) engine.toggleHold(callId)
+    }
     override fun onUnhold() { if (callId in engine.held.value) engine.toggleHold(callId) }
     override fun onPlayDtmfTone(c: Char) { engine.dtmf(callId, c.toString()) }
     override fun onShowIncomingCallUi() {

@@ -52,7 +52,10 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
     var pad by remember { mutableStateOf(false) }; var more by remember { mutableStateOf(false) }; var transfer by remember { mutableStateOf(false) }; var list by remember { mutableStateOf(false) }
     var secs by remember(call.id) { mutableStateOf(engine.elapsed(call.id)) }
     LaunchedEffect(call.id, call.active) { while (call.active) { secs = engine.elapsed(call.id); delay(500) } }
-    val name = app.contacts.nameFor(call)
+    val conf by engine.conference.collectAsState(); val allCalls0 by engine.calls.collectAsState()
+    val inConf = call.id in conf
+    val name = if (inConf) "Conference call" else app.contacts.nameFor(call)
+    val confNames = if (inConf) conf.mapNotNull { id -> allCalls0.firstOrNull { it.id == id }?.let { app.contacts.nameFor(it) } }.joinToString(", ") else ""
     val status = when {
         call.active -> "%d:%02d".format(secs / 60, secs % 60)
         call.incoming -> "Incoming call"
@@ -77,6 +80,7 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
         }
         Spacer(Modifier.height(20.dp))
         Text(name, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = CallText, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (confNames.isNotEmpty()) Text(confNames, fontSize = 15.sp, color = CallMuted, maxLines = 3, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Text(status, color = CallMuted, fontSize = 20.sp, modifier = Modifier.padding(top = 6.dp))
         if (live) when (enc[call.id]) {
             SipEngine.Security.SRTP -> Label(Icons.Filled.Lock, "Encrypted by SRTP (point to point)", CallBrand)
@@ -123,9 +127,10 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
                 listOf(Btn(Icons.Filled.MicOff, "mute", call.id in muted, live) { engine.toggleMute(call.id) }, Btn(Icons.Filled.Dialpad, "keypad", false, live) { pad = true }, Btn(if (routes.active == android.telecom.CallAudioState.ROUTE_BLUETOOTH) Icons.Filled.Bluetooth else if (routes.active == android.telecom.CallAudioState.ROUTE_WIRED_HEADSET) Icons.Filled.Headset else Icons.AutoMirrored.Filled.VolumeUp,
                     when (routes.active) { android.telecom.CallAudioState.ROUTE_BLUETOOTH -> routes.activeBluetooth ?: "bluetooth"; android.telecom.CallAudioState.ROUTE_WIRED_HEADSET -> "headset"; else -> "speaker" }, speaker, true) {
                     if (routes.bluetooth || routes.headset) routeMenu = true else engine.setSpeaker(!speaker) }),
-                listOf(Btn(Icons.Filled.Add, "add call", false, live) { app.pendingDial.value = ""; setMinimized(true)  /* Keypad tab, empty */ }, Btn(if (call.id in held) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (call.id in held) "resume" else "hold", call.id in held, live) { engine.toggleHold(call.id) }, Btn(Icons.Filled.MoreHoriz, "more", false, true) { more = true }))
+                listOf(if (engine.canMerge) Btn(Icons.Filled.CallMerge, "merge", false, live) { engine.mergeCalls() } else Btn(Icons.Filled.Add, "add call", false, live) { app.pendingDial.value = ""; setMinimized(true)  /* Keypad tab, empty */ }, Btn(if (call.id in held) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (call.id in held) "resume" else "hold", call.id in held, live) { engine.toggleHold(call.id) }, Btn(Icons.Filled.MoreHoriz, "more", false, true) { more = true }))
             rows.forEach { r -> Row(Modifier.fillMaxWidth().padding(bottom = 26.dp * cs()), horizontalArrangement = Arrangement.SpaceEvenly) { r.forEach { RoundBtn(it) } } }
         }
+        engine.waitingCall?.let { w -> WaitingBanner(w, engine) }
         Spacer(Modifier.weight(1f))
         if (call.incoming && !live) Row(Modifier.fillMaxWidth().padding(bottom = 34.dp * cs()), horizontalArrangement = Arrangement.SpaceEvenly) {
             Big(CallDanger, Icons.Filled.CallEnd, "decline") { engine.hangup(call.id) }; Big(CallBrand, Icons.Filled.Call, "accept") { engine.answer(call.id) } }
@@ -270,7 +275,7 @@ private fun CallsListDialog(engine: SipEngine, onClose: () -> Unit) {
     val app = LocalApp.current; val calls by engine.calls.collectAsState(); val held by engine.held.collectAsState()
     AlertDialog(onClose, containerColor = CallSheet, title = { Text("Calls", color = CallText) }, text = {
         Column { calls.forEach { c -> Row(Modifier.fillMaxWidth().clickable { engine.switchTo(c.id); onClose() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text(app.contacts.nameFor(c), color = CallText); Text(if (!c.active) (if (c.incoming) "Incoming" else "Calling") else if (c.id in held) "On hold" else "Active", fontSize = 12.sp, color = CallMuted) }
+            Column(Modifier.weight(1f)) { Text(app.contacts.nameFor(c), color = CallText); Text(if (!c.active) (if (c.incoming) "Incoming" else "Calling") else if (c.id in held) "On hold" else "Active" + (if (c.id in engine.conference.value) " · in the conference" else ""), fontSize = 12.sp, color = CallMuted) }
             if (c.id == engine.currentCall?.id) Icon(Icons.Filled.CheckCircle, null, tint = CallBrand)
             IconButton({ engine.hangup(c.id) }) { Icon(Icons.Filled.CallEnd, "Hang up", tint = CallDanger) } } } } },
         confirmButton = { TextButton(onClose) { Text("Done") } })
@@ -308,6 +313,21 @@ private fun DarkSheetBars() {
             w.navigationBarColor = CallSheet.toArgb()
             if (android.os.Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
             androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = false
+        }
+    }
+}
+
+/** Call waiting: someone calls while this call is going on. */
+@Composable
+private fun WaitingBanner(w: CallInfo, engine: SipEngine) {
+    val app = LocalApp.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).background(Color(0x33FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${app.contacts.nameFor(w)} is calling", color = CallText, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton({ engine.hangup(w.id) }) { Text("Decline", color = CallDanger) }
+            Button({ engine.answer(w.id) }) { Text("Hold & accept") }
+            TextButton({ engine.answerEndingCurrent(w.id) }) { Text("End & accept", color = CallDanger) }
         }
     }
 }

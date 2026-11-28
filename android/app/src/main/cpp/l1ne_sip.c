@@ -35,6 +35,7 @@ static int live(int call) { return call >= 0 && call < (int)pjsua_call_get_max_c
 static void reg_thread(void) { if (!pj_thread_is_registered()) { static pj_thread_desc d[8]; static int i; pj_thread_t *t; pj_thread_register("jni", d[i++ % 8], &t); } }
 
 #include "l1ne_autoanswer.h"
+#include "l1ne_conference.h"
 static int g_auto[PJSUA_MAX_CALLS];            /* the INVITE asked to be answered automatically (an intercom or page) */
 static void send_call(pjsua_call_id id, const char *type) {
     pjsua_call_info ci; if (pjsua_call_get_info(id, &ci) != 0) return;
@@ -69,7 +70,7 @@ static void on_call_state(pjsua_call_id call, pjsip_event *e) {
 }
 static void on_media_state(pjsua_call_id call) {
     pjsua_call_info ci; if (pjsua_call_get_info(call, &ci) != 0) return;
-    if (ci.media_status == PJSUA_CALL_MEDIA_ACTIVE && (ci.role != PJSIP_ROLE_UAC || ci.state != PJSIP_INV_STATE_EARLY || g_accept_early)  /* early media only exists on calls we placed: answering an incoming call starts media while it still reads EARLY */) { mic_connect(call, ci.conf_slot); }
+    if (ci.media_status == PJSUA_CALL_MEDIA_ACTIVE && (ci.role != PJSIP_ROLE_UAC || ci.state != PJSIP_INV_STATE_EARLY || g_accept_early)  /* early media only exists on calls we placed: answering an incoming call starts media while it still reads EARLY */) { mic_connect(call, ci.conf_slot); l1ne_conf_apply(); }
     send_call(call, "call");
 }
 static void on_reg_state(pjsua_acc_id acc) {
@@ -194,6 +195,24 @@ JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nMute(JNIEnv *e, jclass 
     if (call >= 0 && call < PJSUA_MAX_CALLS) g_muted[call] = on;
     if (on) pjsua_conf_disconnect(0, ci.conf_slot); else pjsua_conf_connect(0, ci.conf_slot);
 }
+/* Conference calls (native/common/l1ne_conference.c): the members hear each other and you hear and speak to all of them. */
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nConfSet(JNIEnv *env, jclass c, jintArray arr) {
+    (void)c; reg_thread(); jsize n = arr ? (*env)->GetArrayLength(env, arr) : 0; int v[L1NE_CONF_MAX]; if (n > L1NE_CONF_MAX) n = L1NE_CONF_MAX;
+    if (n > 0) (*env)->GetIntArrayRegion(env, arr, 0, n, (jint *)v);
+    l1ne_conf_set(v, (int)n); l1ne_conf_apply();
+}
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nNullSound(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); pjsua_set_null_snd_dev(); }          /* a clock for the conference bridge when there is no sound device (tests) */
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nConfApply(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); l1ne_conf_apply(); }
+JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nConfRemove(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); return l1ne_conf_remove(call) ? JNI_TRUE : JNI_FALSE; }
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nConfMute(JNIEnv *e, jclass c, jboolean on) {
+    (void)e; (void)c; reg_thread(); int m[L1NE_CONF_MAX]; int n = l1ne_conf_members(m);
+    for (int i = 0; i < n; i++) if (m[i] >= 0 && m[i] < PJSUA_MAX_CALLS) g_muted[m[i]] = on;          /* so a later media change keeps the microphone off */
+    l1ne_conf_mute(on ? 1 : 0);
+}
+JNIEXPORT jintArray JNICALL Java_com_livenet_l1ne_sip_Native_nConfMembers(JNIEnv *env, jclass c) {
+    (void)c; int m[L1NE_CONF_MAX]; int n = l1ne_conf_members(m); jintArray out = (*env)->NewIntArray(env, n); if (n > 0) (*env)->SetIntArrayRegion(env, out, 0, n, (const jint *)m); return out;
+}
+JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nConfConnected(JNIEnv *e, jclass c, jint a, jint b) { (void)e; (void)c; reg_thread(); return l1ne_conf_is_connected(a, b) ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nHold(JNIEnv *e, jclass c, jint call, jboolean on) {
     (void)e; (void)c; reg_thread(); if (!live(call)) return JNI_FALSE; return (on ? pjsua_call_set_hold(call, NULL) : pjsua_call_reinvite(call, PJSUA_CALL_UNHOLD, NULL)) == PJ_SUCCESS;
 }

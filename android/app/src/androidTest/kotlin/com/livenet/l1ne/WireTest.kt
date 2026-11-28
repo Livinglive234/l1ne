@@ -272,6 +272,62 @@ class WireTest {
         N.nHangup(99); N.nStats(98)                                  // a wrong id while a real call is up
         assertEquals(1, engine.calls.value.size, "the real call is untouched")
     }
+    // ---- conference calls and call waiting ----
+    private fun twoCalls(): Triple<Account, Int, Int> {
+        com.livenet.l1ne.sip.Native.nNullSound()          // the bridge only processes connections on the sound device's clock; this gives it one
+        val a = registered(account("7100")); dial(a, "1001"); waitFor("the first call to be answered") { engine.calls.value.firstOrNull()?.active == true }
+        val first = engine.calls.value[0].id
+        dial(a, "1001"); waitFor("the second call to be answered") { engine.calls.value.size == 2 && engine.calls.value.all { it.active } }
+        return Triple(a, first, engine.calls.value.first { it.id != first }.id)
+    }
+    @Test fun aSecondCallPutsTheFirstOnHoldAndMergeJoinsThemInOneConference() {
+        val (_, first, second) = twoCalls()
+        waitFor("the first call to be on hold") { first in engine.held.value }
+        assertTrue(engine.canMerge); assertTrue(engine.conference.value.isEmpty())
+        main { engine.mergeCalls() }
+        assertEquals(setOf(first, second), engine.conference.value.toSet())
+        waitFor("both calls to be live again") { engine.held.value.isEmpty() }
+        waitFor("the calls to hear each other") { com.livenet.l1ne.sip.Native.nConfConnected(first, second) && com.livenet.l1ne.sip.Native.nConfConnected(second, first) }
+        assertTrue(!engine.canMerge, "everything is merged already")
+        assertTrue("dir=sendonly" in serverLog() && "dir=sendrecv" in serverLog(), "the first call was put on hold and then resumed")
+    }
+    @Test fun muteAndHoldApplyToTheWholeConferenceAndAMemberLeavingLeavesTheOther() {
+        val (_, first, second) = twoCalls()
+        main { engine.mergeCalls() }; waitFor("the conference") { engine.held.value.isEmpty() && com.livenet.l1ne.sip.Native.nConfConnected(first, second) }
+        main { engine.toggleMute(first) }; assertEquals(setOf(first, second), engine.muted.value, "the microphone is off for every member")
+        main { engine.toggleMute(second) }; assertTrue(engine.muted.value.isEmpty())
+        main { engine.toggleHold(first) }; waitFor("the conference to be on hold") { engine.held.value == setOf(first, second) }
+        main { engine.toggleHold(second) }; waitFor("the conference to be resumed") { engine.held.value.isEmpty() }
+        main { engine.hangup(first) }
+        waitFor("one member to leave") { engine.calls.value.size == 1 }
+        assertTrue(engine.conference.value.isEmpty(), "with one call left it is an ordinary call again"); assertEquals(second, engine.calls.value.first().id)
+    }
+    private fun callWaiting(): Triple<Account, Int, Int> {
+        val a = registered(account("7100")); dial(a, "1001"); waitFor("the call to be answered") { engine.calls.value.firstOrNull()?.active == true }
+        val first = engine.calls.value[0].id
+        http("/invite?user=7100"); waitFor("a second, incoming call") { engine.calls.value.size == 2 && engine.waitingCall != null }
+        return Triple(a, first, engine.waitingCall!!.id)
+    }
+    @Test fun callWaitingOffersTheCallAndDeclineLeavesTheCurrentCallAlone() {
+        val (_, first, waiting) = callWaiting()
+        assertTrue(first != waiting)
+        main { engine.hangup(waiting) }
+        waitFor("the waiting call to end") { engine.calls.value.size == 1 }
+        assertEquals(first, engine.calls.value.first().id); assertTrue(engine.calls.value[0].active); assertTrue(first !in engine.held.value); assertEquals(null, engine.waitingCall)
+    }
+    @Test fun callWaitingHoldAndAcceptPutsTheCurrentCallOnHold() {
+        val (_, first, waiting) = callWaiting()
+        main { engine.answer(waiting) }
+        waitFor("the waiting call to be answered") { engine.calls.value.firstOrNull { it.id == waiting }?.active == true }
+        waitFor("the first call to be on hold") { first in engine.held.value }
+        assertEquals(2, engine.calls.value.size); assertEquals(null, engine.waitingCall); assertTrue(engine.canMerge, "the two can be merged")
+    }
+    @Test fun callWaitingEndAndAcceptEndsTheCurrentCall() {
+        val (_, first, waiting) = callWaiting()
+        main { engine.answerEndingCurrent(waiting) }
+        waitFor("the first call to end and the waiting one to be answered") { engine.calls.value.size == 1 && engine.calls.value.first().id == waiting && engine.calls.value[0].active }
+        assertTrue(engine.calls.value.none { it.id == first })
+    }
     @Test fun pullToRefreshRegistersAgainWithoutTouchingACall() {
         val a = registered(account("7100")); dial(a, "1001"); waitServer("INVITE 1001"); waitFor("the call") { engine.calls.value.isNotEmpty() }
         val before = serverLog().split("REGISTER 7100 -> 200 OK").size
