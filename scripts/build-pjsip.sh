@@ -34,6 +34,8 @@ build_slice() {
   cat > "$dir/src/pjlib/include/pj/config_site.h" <<'EOF'
 #define PJ_CONFIG_IPHONE 1
 #include <pj/config_site_sample.h>
+/* an assertion inside PJSIP (a stale call id, say) must log, not abort the whole app: PJ_DEBUG 0 is the release behaviour */
+#define PJ_DEBUG 0
 /* audio only */
 #define PJMEDIA_HAS_VIDEO 0
 /* CallKit owns the audio session; pjsua must not grab it itself */

@@ -260,6 +260,17 @@ class WireTest {
         val second = account("7101"); assertEquals(second.id, accounts.selected?.id, "the new account is the default")
         accounts.save(first.copy(label = "renamed"), null); assertEquals(second.id, accounts.selected?.id, "changing an old account does not take the place of the default")
     }
+    @Test fun aCallIdThatIsNotALiveCallIsIgnoredNotFatal() {
+        // a call can end an instant before the app acts on it; PJSIP checks ids with an assertion that would abort the process, so the native layer must never pass one on
+        val N = com.livenet.l1ne.sip.Native
+        for (id in intArrayOf(-1, 0, 3, 77, 100000)) {
+            N.nStats(id); N.nHangup(id); N.nAnswer(id, 200); N.nDtmf(id, "1"); N.nMute(id, true); N.nHold(id, true); N.nRecord(id, "/dev/null", true); N.nRecord(id, "", false)
+            N.nXfer(id, "sip:x@y"); N.nXferReplaces(id, id + 1)
+        }
+        val a = registered(account("7100")); dial(a, "1001"); waitServer("INVITE 1001"); waitFor("the call") { engine.calls.value.isNotEmpty() }
+        N.nHangup(99); N.nStats(98)                                  // a wrong id while a real call is up
+        assertEquals(1, engine.calls.value.size, "the real call is untouched")
+    }
     // ZRTP over ICE and TURN is tested on iOS (WireTests: testZrtpAgreesKeysWithIceOn / ...AndTurnOn). The Android emulator cannot run it: its network is IPv6-first,
     // so the offer's default address is an IPv6 one the IPv4 mock peer cannot be reached from (IPv6 is chosen once, at start-up, so a test cannot switch it off).
     // GoClear (switching an encrypted call to unencrypted on purpose), against the same peer, which accepts it

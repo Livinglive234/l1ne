@@ -516,7 +516,11 @@ final class SIPEngine: ObservableObject {
         return call(target, from: account)
     }
 
+    /// A call id can be stale (the call just ended). PJSIP checks ids with an assertion, so everything that takes one asks first and does nothing for an id that is not a live call.
+    private func live(_ id: Int32) -> Bool { id >= 0 && Int(id) < Int(pjsua_call_get_max_count()) && pjsua_call_is_active(id) != 0 }
+
     func answer(_ id: Int32) {
+        guard live(id) else { return }
         guard calls.first(where: { $0.id == id })?.connected != true else { return }
         configureAudioSession()
         holdOthers(except: id)
@@ -538,10 +542,12 @@ final class SIPEngine: ObservableObject {
 
     func hangup(_ id: Int32) {
         userEnded.insert(id)
+        guard live(id) else { return }
         pjsua_call_hangup(id, 0, nil, nil)
     }
 
     func sendDTMF(_ id: Int32, _ digits: String) {
+        guard live(id) else { return }
         let cs = CStrings()
         var d = cs.make(digits)
         pjsua_call_dial_dtmf(id, &d)
@@ -551,7 +557,7 @@ final class SIPEngine: ObservableObject {
 
     func toggleMute(_ id: Int32) {
         var ci = pjsua_call_info()
-        guard pjsua_call_get_info(id, &ci) == 0, ci.conf_slot >= 0 else { return }
+        guard live(id), pjsua_call_get_info(id, &ci) == 0, ci.conf_slot >= 0 else { return }
         if muted.contains(id) { pjsua_conf_connect(0, ci.conf_slot); muted.remove(id) }
         else { pjsua_conf_disconnect(0, ci.conf_slot); muted.insert(id) }
     }
@@ -564,7 +570,7 @@ final class SIPEngine: ObservableObject {
     /// until it goes through, and `held` only changes once it has. Otherwise the button would say "resumed" with the call still on hold.
     private func setHold(_ id: Int32, on: Bool, attempt: Int = 0) {
         holdWanted[id] = on
-        guard calls.contains(where: { $0.id == id }) else { holdWanted[id] = nil; return }
+        guard calls.contains(where: { $0.id == id }), live(id) else { holdWanted[id] = nil; return }
         let status = on ? pjsua_call_set_hold(id, nil) : pjsua_call_reinvite(id, UInt32(PJSUA_CALL_UNHOLD.rawValue), nil)
         if status == 0 {
             if on { held.insert(id) } else { held.remove(id) }
@@ -590,6 +596,7 @@ final class SIPEngine: ObservableObject {
         guard !n.isEmpty else { return false }
         let cs = CStrings()
         var dest = cs.make(a.dialURI(n))
+        guard live(id) else { return false }
         guard pjsua_call_xfer(id, &dest, nil) == 0 else { return false }
         transferNote[id] = "Transferring to \(ContactsStore.shared.displayName(forPeer: VCard.sipAddress(n) ?? n))…"
         return true
@@ -607,6 +614,7 @@ final class SIPEngine: ObservableObject {
     @discardableResult
     func completeTransfer(consult: Int32) -> Bool {
         guard let original = consults[consult], calls.contains(where: { $0.id == consult && $0.connected }) else { return false }
+        guard live(original), live(consult) else { transferNote[consult] = "Could not start the transfer"; return false }
         guard pjsua_call_xfer_replaces(original, consult, 0, nil) == 0 else { transferNote[consult] = "Could not start the transfer"; return false }
         transferNote[original] = "Transferring…"; transferNote[consult] = "Transferring…"
         return true
@@ -666,7 +674,7 @@ final class SIPEngine: ObservableObject {
 
     private func startRecording(_ id: Int32) {
         var ci = pjsua_call_info()
-        guard recorders[id] == nil, pjsua_call_get_info(id, &ci) == 0, ci.conf_slot >= 0 else { return }
+        guard live(id), recorders[id] == nil, pjsua_call_get_info(id, &ci) == 0, ci.conf_slot >= 0 else { return }
         let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
         let who = Self.callerName(from: str(ci.remote_info)).filter { $0.isLetter || $0.isNumber }
         let path = Self.recordingsFolder.appendingPathComponent("\(f.string(from: Date()))-\(who).wav").path
@@ -788,7 +796,7 @@ final class SIPEngine: ObservableObject {
     }
 
     private func updateStats() {
-        for c in calls where c.connected {
+        for c in calls where c.connected && live(c.id) {
             var si = pjsua_stream_info()
             if pjsua_call_get_stream_info(c.id, 0, &si) == 0, si.type == PJMEDIA_TYPE_AUDIO {
                 let p = si.info.aud.proto.rawValue

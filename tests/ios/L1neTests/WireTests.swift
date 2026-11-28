@@ -223,6 +223,14 @@ final class WireTests: XCTestCase {
         var edited = first; edited.label = "renamed"; accounts.save(edited, secret: nil)
         XCTAssertEqual(accounts.selected?.id, second.id, "changing an old account does not take the place of the default")
     }
+    func testACallIdThatIsNotALiveCallIsIgnoredNotFatal() throws {
+        // a call can end an instant before the app acts on it; PJSIP checks ids with an assertion, so the engine must never pass one on
+        for id in [Int32(-1), 0, 3, 77, 100000] { engine.hangup(id); engine.answer(id); engine.sendDTMF(id, "1") }
+        XCTAssertFalse(engine.completeTransfer(consult: 55))
+        let a = try registered(account("7100")); dial(a, "1001"); try waitServer("INVITE 1001"); try waitFor("the call") { !engine.calls.isEmpty }
+        engine.hangup(99); engine.sendDTMF(98, "5")                 // a wrong id while a real call is up
+        XCTAssertEqual(engine.calls.count, 1, "the real call is untouched")
+    }
     func testRecentsGroupsCallsOfTheSameKindWithinAnHour() {
         let now = Date()
         func rec(_ peer: String, _ d: CallRecord.Direction, _ minsAgo: Double) -> CallRecord { CallRecord(date: now.addingTimeInterval(-minsAgo * 60), peer: peer, accountID: nil, direction: d, duration: 5) }
@@ -327,7 +335,7 @@ final class WireTests: XCTestCase {
         let a = try registered(account("7100", media: .zrtp)); dial(a, "1008"); try waitServer("INVITE 1008")
         try waitFor("ZRTP to be given up", seconds: 25) { zrtpState()?.state == 2 }
         XCTAssertEqual(engine.calls.count, 1, "the call goes on")
-        XCTAssertTrue(serverLog().contains("asterisk-bridge: dropped a packet that is not RTP (first byte 10"), "the bridge dropped ZRTP, as Asterisk does")
+        try waitServer("asterisk-bridge: dropped a packet that is not RTP (first byte 10", seconds: 5)          // the bridge dropped ZRTP, as Asterisk does
         XCTAssertFalse(serverLog().contains("zrtp-peer: secure"))
         try waitFor("the call to be shown as not encrypted") { engine.calls.first.flatMap { engine.encryption[$0.id] } == SIPEngine.CallSecurity.none }
     }

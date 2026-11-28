@@ -50,6 +50,8 @@ cat > "$W/src/pjlib/include/pj/config_site.h" <<'EOT'
 #undef PJMEDIA_AUDIO_DEV_HAS_ANDROID_JNI
 #define PJMEDIA_AUDIO_DEV_HAS_OPENSL 1
 #define PJMEDIA_AUDIO_DEV_HAS_ANDROID_JNI 0
+/* an assertion inside PJSIP (a stale call id, say) must log, not abort the whole app: PJ_DEBUG 0 is the release behaviour */
+#define PJ_DEBUG 0
 #define PJMEDIA_HAS_VIDEO 0
 #define PJMEDIA_SRTP_HAS_DTLS 1
 #define PJ_HAS_IPV6 1
