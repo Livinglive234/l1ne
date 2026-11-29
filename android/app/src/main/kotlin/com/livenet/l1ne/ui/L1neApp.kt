@@ -1,6 +1,15 @@
 package com.livenet.l1ne.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -153,29 +162,44 @@ private fun MainTabs() {
         }
     }
 
-    // full-screen pages on top of the tabs
-    stack.lastOrNull()?.let { d ->
-        BackHandler { back() }
-        Surface(Modifier.fillMaxSize(), color = L1neColors.Bg) {
-          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
-            when (d) {
-                is Dest.Person -> PersonScreen(d.p, ::open, ::back)
-                is Dest.Thread -> ThreadScreen(d.accountID, d.peer, ::open, ::back)
-                Dest.NewMessage -> { NewMessageDialog({ d2 -> back(); open(d2) }, ::back) }
-                Dest.Settings -> SettingsScreen(::open, ::back)
-                Dest.Accounts -> AccountsScreen(::open, ::back)
-                is Dest.Account -> AccountEditorScreen(d.id, onBack = ::back)
-                Dest.AdvancedCalls -> AdvancedCallsScreen(::back)
-                Dest.SipLog -> SipLogScreen(::back)
-                Dest.ContactsSync -> ContactsSyncScreen(::back)
+    // full-screen pages on top of the tabs: a new page is pulled in from the right over the one below, and going back pushes it out to the right, like iOS
+    BackHandler(enabled = stack.isNotEmpty()) { back() }
+    AnimatedContent(
+        targetState = PageState(stack.lastOrNull(), stack.size), modifier = Modifier.fillMaxSize(), label = "page",
+        transitionSpec = {
+            val slide = tween<IntOffset>(320, easing = FastOutSlowInEasing)
+            when {
+                targetState.depth > initialState.depth -> (slideInHorizontally(slide) { it } togetherWith ExitTransition.None).apply { targetContentZIndex = 1f }        // the new page on top
+                targetState.depth < initialState.depth -> (EnterTransition.None togetherWith slideOutHorizontally(slide) { it }).apply { targetContentZIndex = -1f }     // the old page stays on top while it leaves
+                else -> EnterTransition.None togetherWith ExitTransition.None                                                                                              // one page replaced by another: no movement
             }
-          } }
+        },
+    ) { page ->
+        page.dest?.let { d ->
+            Surface(Modifier.fillMaxSize(), color = L1neColors.Bg) {
+              Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
+                when (d) {
+                    is Dest.Person -> PersonScreen(d.p, ::open, ::back)
+                    is Dest.Thread -> ThreadScreen(d.accountID, d.peer, ::open, ::back)
+                    Dest.NewMessage -> { NewMessageDialog({ d2 -> back(); open(d2) }, ::back) }
+                    Dest.Settings -> SettingsScreen(::open, ::back)
+                    Dest.Accounts -> AccountsScreen(::open, ::back)
+                    is Dest.Account -> AccountEditorScreen(d.id, onBack = ::back)
+                    Dest.AdvancedCalls -> AdvancedCallsScreen(::back)
+                    Dest.SipLog -> SipLogScreen(::back)
+                    Dest.ContactsSync -> ContactsSyncScreen(::back)
+                }
+              } }
+            }
         }
     }
     }
     }
     live?.let { CallScreen(it, app.engine, minimized, { m -> minimized = m && !locked() }, { d -> if (!locked()) open(d) }) }
 }
+
+/** What the page layer shows: the page on top of the stack (none when only the tabs are showing) and how deep the stack is, which tells a push from a back. */
+private data class PageState(val dest: Dest?, val depth: Int)
 
 /** Round profile picture: the initials of the selected account, or a person glyph until an account exists. */
 @Composable

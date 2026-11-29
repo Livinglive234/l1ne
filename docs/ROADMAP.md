@@ -5,7 +5,7 @@ What exists, what is next, and what is deliberately later. Updated 2026-11-28.
 ## Built, under test
 Both apps (iPhone and Android) have accounts and settings, calls with in-call controls, contacts (own address book, imports and syncs), text messages,
 call history, voicemail and message-waiting, codec list, recording, early media, local ringback tones, quiet redial after a network change, Wi-Fi-only, IPv6,
-DTLS-SRTP, ZRTP (including AES-GCM and AES-256, checked against Linphone's library), conference calls and call waiting, the Opus codec, DNS SRV lookups, Linphone-style provisioning, QR setup, `sip:` links and a first-run welcome screen. Android adds the system call screen, a foreground service and
+DTLS-SRTP, ZRTP (including AES-GCM and AES-256, checked against Linphone's library), conference calls and call waiting, the Opus codec, a slide-in page transition on Android (a page pulled in from the right, pushed back out on back), DNS SRV lookups, Linphone-style provisioning, QR setup, `sip:` links and a first-run welcome screen. Android adds the system call screen, a foreground service and
 Bluetooth routing. Verified against a local mock SIP/TLS server, real OpenLDAP and Radicale servers, and a real FreePBX server.
 
 ## What is left (2026-11-28)
@@ -15,10 +15,9 @@ Everything that is not built yet, in rough order. Items marked *(decision)* need
 **Features**
 1. **Video calls.** The next big piece: PJSIP rebuilt with video (H.264 through VideoToolbox / MediaCodec, VP8), the camera and its permissions, a video call screen (picture in picture, camera flip, mute video), bandwidth handling, SDP/AVPF settings. Details under "ZRTP, video calls and end-to-end encrypted texts" below.
 2. **BLF and presence.** Busy lamps for extensions (SUBSCRIBE to the dialog and presence events) like Zoiper and Bria, with pickup and park buttons. Not started; many PBXes expect it.
-3. **Android: slide-in page transition.** Tapping a card in Recents or Contacts opens the person's page, and on Android it should be pulled in smoothly from the right, the way iOS does it. Today the page appears without that animation. Both lists, and ideally every page pushed from a list (Chats, the account pages); going back reverses it.
-4. **Conference and call-waiting polish.** A call-waiting beep (iPhone and Android), and splitting one person out of a conference for a private conversation. On iPhone the system's own incoming-call banner can appear next to the in-app one.
-5. **ZRTP extras.** What the main ZRTP library offers beyond the defaults, none of which a normal call needs: SHA-384 and SHA-512, the P-384 and X25519/X448 key exchanges, the word-based verification code, Skein tags and DH2k. Post-quantum key exchanges are not planned (draft-level, and nothing to check them against here).
-6. **End-to-end encrypted texts** *(decision)* and **group chats** *(decision)*: see the sections below.
+3. **Conference and call-waiting polish.** A call-waiting beep (iPhone and Android), and splitting one person out of a conference for a private conversation. On iPhone the system's own incoming-call banner can appear next to the in-app one.
+4. **ZRTP extras.** What the main ZRTP library offers beyond the defaults, none of which a normal call needs: SHA-384 and SHA-512, the P-384 and X25519/X448 key exchanges, the word-based verification code, Skein tags and DH2k. Post-quantum key exchanges are not planned (draft-level, and nothing to check them against here).
+5. **End-to-end encrypted texts** *(decision)* and **group chats** *(decision)*: see the sections below.
 
 **Things that need a real phone or server (the tests cover the logic, not these)**
 - Conference audio (nobody has heard a mixed call yet), Opus on a real PBX that has it, DNS SRV against a real server, a call from L1ne to the Linphone app on one Wi-Fi network.
