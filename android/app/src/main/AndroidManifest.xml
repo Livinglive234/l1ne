@@ -38,6 +38,13 @@
             <intent-filter><action android:name="android.telecom.ConnectionService" /></intent-filter>
         </service>
         <receiver android:name=".sip.CallActionReceiver" android:exported="false" />
+        <!-- push: wake-ups from a UnifiedPush distributor (any phone), and from FCM in the Google edition -->
+        <service android:name=".push.L1nePushService" android:exported="false">
+            <intent-filter><action android:name="org.unifiedpush.android.connector.PUSH_EVENT" /></intent-filter>
+        </service>
+        <service android:name=".push.FcmService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
         <activity android:name=".MainActivity" android:launchMode="singleTask" android:exported="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|density">
             <intent-filter>

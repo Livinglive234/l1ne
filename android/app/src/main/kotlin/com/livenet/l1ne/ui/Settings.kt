@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.livenet.l1ne.core.Account
 import com.livenet.l1ne.core.Media
+import com.livenet.l1ne.core.PushMode
 import com.livenet.l1ne.core.Transport
 import com.livenet.l1ne.data.Appearance
 import com.livenet.l1ne.sip.Native
@@ -105,6 +106,19 @@ fun SettingsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
             SectionHeader("Presence")
             Card { SwitchRow("Show status of contacts", presContacts) { s.presenceContacts = it }; RowDivider(); SwitchRow("Show status in Recents", presRecents) { s.presenceRecents = it } }
             FooterText("Whether people are free or on a call, as your PBX reports it. It needs your PBX to share it, and it only covers people with a user@domain address.")
+            SectionHeader("Push")
+            var pushTick by remember { mutableStateOf(0) }; var pickApp by remember { mutableStateOf(false) }
+            val dists = remember(pushTick) { app.push.distributors() }; val chosen = remember(pushTick) { app.push.distributor() }
+            val usingFcm = remember(pushTick) { app.push.transport == com.livenet.l1ne.push.PushTransport.FCM }
+            Card {
+                NavRow("Push app", value = when { usingFcm -> "Not used"; chosen != null -> chosen; dists.isEmpty() -> "None installed"; else -> "Choose" }, icon = Icons.Filled.Notifications) { pickApp = true }
+                if (com.livenet.l1ne.push.FcmBridge.available) { RowDivider(); SwitchRow("Use Google's push (FCM)", usingFcm) { app.push.transport = if (it) com.livenet.l1ne.push.PushTransport.FCM else com.livenet.l1ne.push.PushTransport.UNIFIEDPUSH; pushTick++ } }
+            }
+            FooterText("Push wakes a sleeping phone for a call, once an account has it switched on (the account's own settings). It works on any phone through a push app such as ntfy (UnifiedPush); no Google services are needed.")
+            if (pickApp) AlertDialog({ pickApp = false }, containerColor = L1neColors.SheetBg, title = { Text("Push app") },
+                text = { Column { if (dists.isEmpty()) Text("No push app is installed. Install ntfy (from F-Droid or Google Play) or another UnifiedPush distributor, then come back.", color = L1neColors.Muted)
+                    dists.forEach { d -> TextButton({ app.push.chooseDistributor(d); pickApp = false; pushTick++ }) { Text(d + if (d == chosen) "  (chosen)" else "", color = L1neColors.Text) } } } },
+                confirmButton = { TextButton({ pickApp = false }) { Text("Close") } })
             SectionHeader("Voicemail")
             Card { SwitchRow("Voicemail tab", vmTab) { s.showVoicemailTab = it }; RowDivider(); SwitchRow("Voicemail button on keypad", vmKey) { s.showKeypadVoicemail = it }; RowDivider()
                 SwitchRow("Notify me of new voicemail", vmNotify, enabled = false) { s.voicemailNotify = it } }
@@ -374,6 +388,27 @@ fun AccountEditorScreen(id: String?, onSubmit: ((Account, String) -> Unit)? = nu
                 Card { Field("STUN / TURN server (host:port)", a.stunServer, { a = a.copy(stunServer = it) }); SwitchRow("Enable ICE", a.iceEnabled) { a = a.copy(iceEnabled = it) }; RowDivider(); SwitchRow("Enable TURN", a.turnEnabled) { a = a.copy(turnEnabled = it) }
                     if (a.turnEnabled) { Field("TURN username", a.turnUser, { a = a.copy(turnUser = it) }); Secret("TURN password", turnSecret) { turnSecret = it } } }
                 FooterText("L1ne uses one STUN server for all accounts: the first account that sets one.")
+                SectionHeader("Push")
+                val pushStatus by app.push.status.collectAsState(); val savedAccounts by app.store.accounts.collectAsState(); val savedAcc = savedAccounts.firstOrNull { it.id == a.id }
+                Card { @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(a.pushMode == PushMode.NONE, { a = a.copy(pushMode = PushMode.NONE) }, label = { Text("None") })
+                        FilterChip(a.pushMode == PushMode.WEBHOOK, { a = a.copy(pushMode = PushMode.WEBHOOK) }, label = { Text("PBX webhook") })
+                        FilterChip(a.pushMode == PushMode.PROXY, { a = a.copy(pushMode = PushMode.PROXY) }, label = { Text("Own proxy") }) }
+                    if (a.pushMode != PushMode.NONE) {
+                        Field("Relay address (https://...)", a.pushRelay, { a = a.copy(pushRelay = it) }, KeyboardType.Uri)
+                        val st = pushStatus[a.id].orEmpty(); if (st.isNotEmpty()) Text(st, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = if (st.startsWith("Registered")) L1neColors.Brand else L1neColors.Muted)
+                        savedAcc?.let { app.push.wakeInfo(it) }?.let { (url, secret) ->
+                            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                            RowDivider(); NavRow("Copy the wake-up address", value = url, icon = Icons.Filled.ContentCopy) { clip.setText(androidx.compose.ui.text.AnnotatedString(url)) }
+                            RowDivider(); NavRow("Copy the secret", icon = Icons.Filled.ContentCopy) { clip.setText(androidx.compose.ui.text.AnnotatedString(secret)) }
+                        }
+                    } }
+                FooterText(when (a.pushMode) {
+                    PushMode.NONE -> "Off. Calls only arrive while L1ne is running (see \"Keep running\" in Settings). With push, a sleeping phone is woken for a call without keeping L1ne running."
+                    PushMode.WEBHOOK -> "Your PBX calls the wake-up address when a call arrives for this account (the snippet is in docs/PUSH.md), sending the secret as a Bearer token. The relay only ever sees a push address and a random call id: no caller, no number, no server name."
+                    PushMode.PROXY -> "Your own proxy calls the wake-up address when a call arrives, with the secret as a Bearer token. The relay only ever sees a push address and a random call id."
+                })
+                if (a.pushMode != PushMode.NONE) FooterText("The phone needs a push app (such as ntfy) or, in the Google edition, Google's push: Settings, Push. Turning push off removes this account from the relay at once.")
                 Spacer(Modifier.height(16.dp)); Card { NavRow("Remove account", icon = Icons.Filled.Delete, danger = true) { confirmRemove = true } }
             }
         }

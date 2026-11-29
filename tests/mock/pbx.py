@@ -20,6 +20,7 @@ A tiny HTTP control port lets a test see and steer it:
   GET /log            everything the server saw, one line each
   GET /clear          forget the log
   GET /presence?user=1001&state=busy      set an extension's status (available, busy, ringing, away, offline) and tell everyone watching it
+  /relay/v1/...                  a push relay as relay/l1ne_relay.py answers (register, update, delete, wake; every call is logged as "RELAY ..."); GET /relay-forget makes it lose every record
   GET /dns?ip=10.0.2.2           the address the DNS server answers for pbx.mock-srv.test and mock-a.test
   GET /peer-goclear              make the ZRTP peer (port 40000) ask to switch its call to unencrypted (GoClear)
   GET /invite?user=7100          ring the registered phone (an incoming call); add &autoanswer=1 for an intercom call that asks to be answered by itself
@@ -30,7 +31,7 @@ A tiny HTTP control port lets a test see and steer it:
 
 usage: pbx.py [--host 0.0.0.0] [--sip-port 5060] [--stun-port 3478] [--http-port 8099] [--zrtp-peer /path/to/zrtp_peer]
 """
-import argparse, asyncio, hashlib, re, struct, time, uuid
+import argparse, asyncio, hashlib, json, re, struct, time, uuid
 from urllib.parse import urlparse, parse_qs
 
 ap = argparse.ArgumentParser()
@@ -251,11 +252,38 @@ class Stun(asyncio.DatagramProtocol):
         self.t.sendto(struct.pack("!HHI", 0x0101, len(attr), cookie) + txid + attr, addr)
 
 # ---------- control (HTTP) ----------
+# a push relay (what relay/l1ne_relay.py does), only far enough for the apps' tests: it keeps what was registered and logs every call it gets
+RELAY = {"n": 0, "devices": {}}
+def relay_call(method, path, headers, body):
+    """-> (status, json text). Paths are /relay/v1/devices, /relay/v1/devices/<id>, /relay/v1/wake/<id>."""
+    parts = path.split("/")[2:]            # ['v1', 'devices', id] or ['v1', 'wake', id]
+    bearer = headers.get("authorization", "")[7:]
+    try: j = json.loads(body) if body else {}
+    except ValueError: return 400, '{"error": "bad request"}'
+    if parts[:2] == ["v1", "devices"] and len(parts) == 2 and method == "POST":
+        RELAY["n"] += 1; pid, secret = f"mock-push-{RELAY['n']}", f"mock-secret-{RELAY['n']}"; RELAY["devices"][pid] = secret
+        log("RELAY register", f"platform={j.get('platform')}", f"token={j.get('token')}"); return 201, json.dumps({"push_id": pid, "secret": secret})
+    if len(parts) == 3 and parts[1] in ("devices", "wake"):
+        pid = parts[2]
+        if RELAY["devices"].get(pid) is None or RELAY["devices"][pid] != bearer: log("RELAY unknown", method, pid); return 404, '{"error": "unknown device"}'
+        if parts[1] == "wake" and method == "POST": log("RELAY wake", pid); return 202, json.dumps({"call_id": uuid.uuid4().hex})
+        if method == "PUT": log("RELAY update", pid, f"platform={j.get('platform')}", f"token={j.get('token')}"); return 200, '{"ok": true}'
+        if method == "DELETE": del RELAY["devices"][pid]; log("RELAY delete", pid); return 200, '{"ok": true}'
+    return 404, '{"error": "no such call"}'
+
 async def http(reader, writer):
-    line = (await reader.readline()).decode();
-    while (await reader.readline()).strip(): pass
+    line = (await reader.readline()).decode(); headers = {}
+    while True:
+        h = (await reader.readline()).decode().strip()
+        if not h: break
+        k, _, v = h.partition(":"); headers[k.strip().lower()] = v.strip()
+    body = (await reader.readexactly(int(headers["content-length"]))).decode() if headers.get("content-length", "0").isdigit() and int(headers.get("content-length", "0")) else ""
     u = urlparse(line.split()[1]) if line else urlparse("/"); q = {k: v[0] for k, v in parse_qs(u.query).items()}; out = "ok"
-    if u.path == "/log": out = "\n".join(LOG) + "\n"
+    if u.path.startswith("/relay/"):
+        status, out = relay_call(line.split()[0], u.path, headers, body)
+        writer.write(f"HTTP/1.0 {status} X\r\nContent-Type: application/json\r\nContent-Length: {len(out.encode())}\r\n\r\n{out}".encode()); await writer.drain(); writer.close(); return
+    if u.path == "/relay-forget": RELAY["devices"].clear(); out = "the relay forgot every device\n"
+    elif u.path == "/log": out = "\n".join(LOG) + "\n"
     elif u.path == "/clear": LOG.clear()
     elif u.path == "/presence":
         who, st = q.get("user", "1001"), q.get("state", "available"); PRESENCE[who] = st

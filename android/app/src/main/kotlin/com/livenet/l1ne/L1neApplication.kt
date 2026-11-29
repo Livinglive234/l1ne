@@ -28,10 +28,12 @@ class L1neApplication : Application() {
         return t
     }
     lateinit var settings: com.livenet.l1ne.data.AppSettings
+    lateinit var push: com.livenet.l1ne.push.Push
     /** Takes an account out for good: its registration, its chats and call history on this phone, and the account itself.
      *  The editor and the swipe in the Accounts list both end here, so they always do the same thing. */
     /** Takes an account out for good: its registration, chats and call history, the contacts and directory sources it brought in (its vCard link, CardDAV or LDAP), and the account itself. */
     fun removeAccountCompletely(id: String) {
+        store.account(id)?.let { push.removeAccount(it) }
         engine.unregister(id); messages.removeAccount(id); callLog.removeAccount(id)
         directories.sources.value.filter { it.accountID == id }.forEach { contacts.deleteSource(it.tag); directories.remove(it.id) }
         contacts.removeImports(id)
@@ -46,6 +48,9 @@ class L1neApplication : Application() {
         telecom = com.livenet.l1ne.sip.CallTelecom(this); telecom.register(); com.livenet.l1ne.sip.CallNotifications.channels(this)
         engine.telecom = telecom; engine.contactResolver = { u, d -> contacts.name(u, d) }
         engine.callLog = callLog; engine.messages = messages
+        push = com.livenet.l1ne.push.Push(this)
+        // push follows the accounts: registered with the relay when an account turns it on, removed when it turns it off; the transport (UnifiedPush or FCM) is asked for an address only when some account wants push
+        kotlinx.coroutines.MainScope().launch { store.accounts.collect { list -> if (list.any { it.pushMode != com.livenet.l1ne.core.PushMode.NONE }) push.registerTransport() else push.sync() } }
         engine.watchedContacts = { (if (settings.presenceContacts) contacts.contacts.value.map { it.address } else emptyList()) + (if (settings.presenceRecents) callLog.records.value.take(100).map { it.peer } else emptyList()) }
         // follows the contacts, the recent calls and the two Presence switches
         kotlinx.coroutines.MainScope().let { it.launch { kotlinx.coroutines.flow.combine(contacts.contacts, callLog.records, settings.presenceContactsF, settings.presenceRecentsF) { _, _, _, _ -> }.collect { engine.syncPresence() } } }

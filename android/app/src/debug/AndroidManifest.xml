@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- debug builds only: the tests talk to the mock PBX and its push relay over plain http on this computer's network -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

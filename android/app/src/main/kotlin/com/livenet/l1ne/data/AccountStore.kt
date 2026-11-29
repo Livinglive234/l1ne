@@ -78,7 +78,7 @@ class AccountStore(context: Context) {
             .put("authUser", a.authUser).put("contactsUrl", a.contactsUrl).put("dialStripPrefix", a.dialStripPrefix).put("dialAddPrefix", a.dialAddPrefix).put("outboundPrefix", a.outboundPrefix)
             .put("intlPrefix", a.intlPrefix).put("formatWithPrefix", a.formatWithPrefix).put("plusTo00", a.plusTo00).put("voicemailURI", a.voicemailURI)
             .put("mwiEnabled", a.mwiEnabled).put("iceEnabled", a.iceEnabled).put("turnEnabled", a.turnEnabled).put("stunServer", a.stunServer).put("turnUser", a.turnUser)
-            .put("zrtpAllowClear", a.zrtpAllowClear).put("zrtpStrongest", a.zrtpStrongest).put("zrtpWords", a.zrtpWords).put("autoAnswer", a.autoAnswer).put("autoAnswerMic", a.autoAnswerMic).put("autoAnswerFrom", a.autoAnswerFrom)
+            .put("pushMode", a.pushMode.wire).put("pushRelay", a.pushRelay).put("pushId", a.pushId).put("zrtpAllowClear", a.zrtpAllowClear).put("zrtpStrongest", a.zrtpStrongest).put("zrtpWords", a.zrtpWords).put("autoAnswer", a.autoAnswer).put("autoAnswerMic", a.autoAnswerMic).put("autoAnswerFrom", a.autoAnswerFrom)
     }).toString()
 
     private fun load(): List<Account> = runCatching {
@@ -94,7 +94,7 @@ class AccountStore(context: Context) {
                 intlPrefix = o.optString("intlPrefix"), formatWithPrefix = o.optBoolean("formatWithPrefix"), plusTo00 = o.optBoolean("plusTo00"),
                 voicemailURI = o.optString("voicemailURI", "*97"), mwiEnabled = o.optBoolean("mwiEnabled", true), iceEnabled = o.optBoolean("iceEnabled"),
                 turnEnabled = o.optBoolean("turnEnabled"), stunServer = o.optString("stunServer"), turnUser = o.optString("turnUser"),
-                zrtpAllowClear = o.optBoolean("zrtpAllowClear"), zrtpStrongest = o.optBoolean("zrtpStrongest"), zrtpWords = o.optBoolean("zrtpWords"), autoAnswer = o.optBoolean("autoAnswer"), autoAnswerMic = o.optBoolean("autoAnswerMic"), autoAnswerFrom = o.optString("autoAnswerFrom"))
+                pushMode = com.livenet.l1ne.core.PushMode.of(o.optString("pushMode")), pushRelay = o.optString("pushRelay"), pushId = o.optString("pushId"), zrtpAllowClear = o.optBoolean("zrtpAllowClear"), zrtpStrongest = o.optBoolean("zrtpStrongest"), zrtpWords = o.optBoolean("zrtpWords"), autoAnswer = o.optBoolean("autoAnswer"), autoAnswerMic = o.optBoolean("autoAnswerMic"), autoAnswerFrom = o.optString("autoAnswerFrom"))
         } }
     }.getOrDefault(emptyList())
 }

@@ -218,6 +218,42 @@ class WireTest {
     @Test fun noEncryptionOffersPlainRtp() { val a = registered(account("7100", media = Media.NONE)); dial(a, "1001"); waitServer("INVITE 1001"); val l = serverLog(); assertTrue("RTP/AVP" in l); assertFalse("a=crypto" in l) }
     @Test fun sdesOffersSrtpWithKeys() { val a = registered(account("7100", media = Media.SRTP_SDES)); dial(a, "1001"); waitServer("INVITE 1001"); val l = serverLog(); assertTrue("a=crypto:" in l && "AES_CM_128_HMAC_SHA1" in l, l.lines().first { "INVITE 1001" in it }) }   // optional SRTP offers keys on plain RTP/AVP; a mandatory (RTP/SAVP) offer needs TLS
     @Test fun dtlsOffersAFingerprint() { val a = registered(account("7100", media = Media.SRTP_DTLS)); dial(a, "1001"); waitServer("INVITE 1001"); val l = serverLog(); assertTrue("UDP/TLS/RTP/SAVP" in l && "a=fingerprint" in l) }
+    // Push (docs/PUSH.md), against the mock PBX's push relay: an account with push on is registered with its relay under the phone's push address, gets a wake-up address and a secret,
+    // is updated when the address changes, registered again when the relay lost it, and removed when push is turned off; a wake-up makes L1ne register again.
+    @Test fun pushRegistersWithTheRelayAndFollowsTheAccount() {
+        val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
+        val relay = "http://$host:8099/relay"; val ep1 = "https://ntfy.example.org/up/one"; val ep2 = "https://ntfy.example.org/up/two"
+        main { push.onUnregistered() }; http("/relay-forget")
+        val a = account("7100") { it.copy(pushMode = com.livenet.l1ne.core.PushMode.WEBHOOK, pushRelay = relay) }
+        main { push.onAddress(ep1) }
+        waitServer("RELAY register platform=unifiedpush token=$ep1")
+        waitFor("the account to hold its push id") { accounts.account(a.id)?.pushId?.startsWith("mock-push-") == true }
+        val id = accounts.account(a.id)!!.pushId
+        val info = push.wakeInfo(accounts.account(a.id)!!)
+        assertEquals("$relay/v1/wake/$id", info?.first, "the wake-up address"); assertTrue(info?.second?.startsWith("mock-secret-") == true, "and the secret the relay gave")
+        waitFor("the status to say registered") { push.status.value[a.id]?.startsWith("Registered") == true }
+        main { push.onAddress(ep2) }; waitServer("RELAY update $id platform=unifiedpush token=$ep2")
+        // the relay lost the record (it purges devices unused for 60 days): the next change registers again
+        http("/relay-forget"); main { push.onAddress(ep1) }
+        waitFor("a new record") { accounts.account(a.id)?.pushId.let { it != null && it.isNotEmpty() && it != id } }
+        val id2 = accounts.account(a.id)!!.pushId
+        // a wake-up registers the account again at once
+        registered(a); http("/clear"); val before = push.wakeups.value
+        main { push.onWake() }
+        waitServer("REGISTER 7100"); assertEquals(before + 1, push.wakeups.value)
+        // turning push off removes the record at once, and the account forgets it
+        main { accounts.save(accounts.account(a.id)!!.copy(pushMode = com.livenet.l1ne.core.PushMode.NONE), null); push.sync() }
+        waitServer("RELAY delete $id2"); waitFor("the push id to go") { accounts.account(a.id)?.pushId == "" }
+        assertEquals(null, push.wakeInfo(accounts.account(a.id)!!), "no wake-up address once push is off")
+    }
+    // a relay address that would send the secret in the clear is not used
+    @Test fun pushRefusesARelayThatIsNotSecure() {
+        val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
+        main { push.onUnregistered() }; http("/clear"); val a = account("7100") { it.copy(pushMode = com.livenet.l1ne.core.PushMode.WEBHOOK, pushRelay = "http://push.example.org") }
+        main { push.onAddress("https://ntfy.example.org/up/x") }
+        waitFor("the status to say what is wrong") { push.status.value[a.id]?.contains("address of your push relay") == true }
+        Thread.sleep(500); assertFalse(serverSaw("RELAY register"), "nothing was sent")
+    }
     // ZRTP, against tests/zrtp/zrtp_peer.c (started by the mock PBX on its media port)
     // Auto answer: only when the account has it on, the call asks for it, and the caller is allowed
     @Test fun anIntercomCallIsNotAnsweredByDefault() {
