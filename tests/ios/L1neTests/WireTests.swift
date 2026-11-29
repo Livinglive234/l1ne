@@ -405,6 +405,43 @@ final class WireTests: XCTestCase {
         XCTAssertTrue(algos.contains("X448 S512 B256") || algos.contains("X255 S256 B32"), "the strongest when we start, the ordinary ones when the peer does: \(algos)")
         XCTAssertEqual(code.contains(":"), algos.contains("B256"), "the code is two words exactly when B256 was chosen")
     }
+    // Push (docs/PUSH.md), against the mock PBX's push relay: an account with push on is registered with its relay under the phone's push token, gets a wake-up address and a secret, is updated
+    // when the token changes, registered again when the relay lost it, and removed when push is turned off; a wake-up registers again at once and the call that follows takes over the one shown to CallKit.
+    func testPushRegistersWithTheRelayAndFollowsTheAccount() throws {
+        let push = PushManager.shared, relay = "http://\(host):8099/relay", t1 = String(repeating: "ab", count: 32), t2 = String(repeating: "cd", count: 32)
+        push.onToken(""); _ = http("/relay-forget"); _ = http("/clear")
+        let a = account("7100") { $0.pushMode = .webhook; $0.pushRelay = relay }
+        push.onToken(t1)
+        try waitServer("RELAY register platform=apns token=\(t1)")
+        try waitFor("the account to hold its push id") { self.accounts.account(a.id)?.pushId.hasPrefix("mock-push-") == true }
+        let id = accounts.account(a.id)!.pushId, info = push.wakeInfo(accounts.account(a.id)!)
+        XCTAssertEqual(info?.url, "\(relay)/v1/wake/\(id)"); XCTAssertTrue(info?.secret.hasPrefix("mock-secret-") == true)
+        try waitFor("the status to say registered") { push.status[a.id]?.hasPrefix("Registered") == true }
+        push.onToken(t2); try waitServer("RELAY update \(id) platform=apns token=\(t2)")
+        _ = http("/relay-forget"); push.onToken(t1)                       // the relay lost the record: the next change registers again
+        try waitFor("a new record") { let p = self.accounts.account(a.id)?.pushId ?? ""; return !p.isEmpty && p != id }
+        let id2 = accounts.account(a.id)!.pushId
+        // a wake-up: L1ne registers again at once; the INVITE that follows takes over the call reported for the push
+        try registered(a); _ = http("/clear"); let before = push.wakeups, adopted = CallKitManager.shared.adoptedWakeCalls
+        var done = false; push.handleWake { done = true }
+        try waitFor("PushKit's completion") { done }; XCTAssertEqual(push.wakeups, before + 1); XCTAssertEqual(CallKitManager.shared.pendingWakeCalls, 1)
+        try waitServer("REGISTER 7100")
+        _ = http("/invite?user=7100")
+        try waitFor("the INVITE to take over the push call") { CallKitManager.shared.adoptedWakeCalls == adopted + 1 && CallKitManager.shared.pendingWakeCalls == 0 }
+        engine.hangupAll()
+        // turning push off removes the record at once and the account forgets it
+        var cur = accounts.account(a.id)!; cur.pushMode = .none; accounts.save(cur, secret: nil)
+        try waitServer("RELAY delete \(id2)"); try waitFor("the push id to go") { self.accounts.account(a.id)?.pushId == "" }
+        XCTAssertNil(push.wakeInfo(accounts.account(a.id)!))
+    }
+    // a relay address that would send the secret in the clear is not used (the test build allows plain http only for a private address, so a public one proves the rule)
+    func testPushRefusesARelayThatIsNotSecure() throws {
+        let push = PushManager.shared; push.onToken(""); _ = http("/clear")
+        let a = account("7100") { $0.pushMode = .webhook; $0.pushRelay = "http://push.example.org" }
+        push.onToken(String(repeating: "ef", count: 32))
+        try waitFor("the status to say what is wrong") { push.status[a.id]?.contains("address of your push relay") == true }
+        pause(0.5); XCTAssertFalse(serverSaw("RELAY register"), "nothing was sent")
+    }
     // GoClear (switching an encrypted call to unencrypted on purpose), against the same peer, which accepts it
     private func zrtpState() -> SIPEngine.ZrtpState? { engine.calls.first.flatMap { engine.zrtp[$0.id] } }
     func testZrtpWeCanSwitchTheCallToUnencryptedAndTheOtherSideIsTold() throws {

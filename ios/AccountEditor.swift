@@ -5,6 +5,7 @@ import SwiftUI
 struct AccountEditor: View {
     @EnvironmentObject var engine: SIPEngine
     @EnvironmentObject var store: AccountStore
+    @ObservedObject private var push = PushManager.shared
     @Environment(\.dismiss) private var dismiss
     @State var account: Account
     /// For a new account: hand it to the welcome screen's login check instead of saving it directly (an account the PBX won't register is never kept).
@@ -227,6 +228,28 @@ struct AccountEditor: View {
             .listRowBackground(Theme.surface)
 
             Section {
+                Picker("Push", selection: $account.pushMode) {
+                    Text("None").tag(Account.PushMode.none)
+                    Text("PBX webhook").tag(Account.PushMode.webhook)
+                    Text("Own proxy").tag(Account.PushMode.proxy)
+                }
+                if account.pushMode != .none {
+                    text("Relay address (https://...)", $account.pushRelay, keyboard: .URL)
+                    if let st = push.status[account.id], !st.isEmpty { Text(st).font(.footnote).foregroundStyle(st.hasPrefix("Registered") ? Theme.brand : Theme.muted) }
+                    if let w = push.wakeInfo(store.account(account.id) ?? account) {
+                        Button("Copy the wake-up address") { UIPasteboard.general.string = w.url }
+                        Button("Copy the secret") { UIPasteboard.general.string = w.secret }
+                    }
+                }
+            } header: { Text("Push") } footer: {
+                Text(account.pushMode == .none
+                     ? "Off. Calls only arrive while L1ne is open. With push, a locked iPhone is woken for a call. It needs a push relay."
+                     : (account.pushMode == .webhook ? "Your PBX calls the wake-up address when a call arrives for this account (the snippet is in docs/PUSH.md), sending the secret as a Bearer token. " : "Your own proxy calls the wake-up address when a call arrives, with the secret as a Bearer token. ")
+                     + "The relay only ever sees a push token and a random call id: no caller, no number, no server name. Turning push off removes this account from the relay at once.")
+            }
+            .listRowBackground(Theme.surface)
+
+            Section {
                 Button("Remove account", role: .destructive) { confirmRemove = true }
             }
             .listRowBackground(Theme.surface)
@@ -235,6 +258,7 @@ struct AccountEditor: View {
 
     private func save() {
         if isNew { account.finishNewAccount() }
+        if let cur = store.account(account.id) { account.pushId = cur.pushId }         // the relay's id for this account is not the editor's to change (it was set after the editor opened)
         if isNew, let onSubmit { onSubmit(account, secret); dismiss(); return }
         store.save(account, secret: secret.isEmpty ? nil : secret, turnSecret: turnSecret.isEmpty ? nil : turnSecret)
         engine.register(account, secret: store.secret(account.id))

@@ -38,11 +38,12 @@ Everything that is not built yet, in rough order. Items marked *(decision)* need
 - Keep testing against real PBXes, on real older phones (iOS 15 and 16, 32-bit Android).
 - Apply and test the server-side text-messaging configuration ([PBX-MESSAGING.md](PBX-MESSAGING.md)).
 - An Apple Developer Program **organization** account (needed for push, TestFlight and team signing), then a first TestFlight build.
-- Push for iPhone ([PUSH.md](PUSH.md)): the choice of push mode in account setup, re-registering when the app opens or the network changes, then the relay and wake-up.
+- Push for iPhone ([PUSH.md](PUSH.md)): the code is in place; with the account, run `scripts/enable-apple-push.sh`, start the relay with the APNs key and try a real wake-up (checklist in PUSH.md).
+- Push on Android against a real distributor on a phone without Google, a real FCM push (needs the Firebase project) and the PBX snippet against a real Asterisk or FreePBX.
 
 ## LATER: push to the app (see [PUSH.md](PUSH.md))
 
-> **Status: designed, not built.** Needs an Apple Developer Program organization account (an APNs key) and, for Android, a Google FCM key.
+> **Status: built and tested against mock servers** (relay, Android with UnifiedPush and an optional FCM edition, the iPhone side). Needs an Apple Developer Program organization account for the APNs key before iPhone wake-ups can run for real, and a Firebase project for the Google edition. See [PUSH.md](PUSH.md) ("What is left to check").
 
 **The decision.** L1ne offers per account: **No push** (default), **Webhook push** (one snippet on the PBX, the relay stores only a device token) and a
 **self-hosted proxy** (the user runs it and holds their own login). A **hosted registration proxy was ruled out on purpose**: it would mean holding other

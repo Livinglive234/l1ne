@@ -23,14 +23,13 @@ targets:
     dependencies:
       - framework: vendor/PJSIP.xcframework     # built by scripts/build-pjsip.sh
         embed: false
-    # Push Notifications (aps-environment) is left out for now: the free Personal Team can't sign it, and the app doesn't
-    # register for push yet. To turn it on (paid team, PushKit work in place): uncomment the block below, run
-    # scripts/gen.sh, and check the App ID has the Push Notifications capability in the developer portal.
+    # Push Notifications (aps-environment) is left out until there is a paid team: the free Personal Team can't sign it. The push code (PushManager, CallKit wake-ups) is in place
+    # and does nothing without it. When the paid team exists run scripts/enable-apple-push.sh (it uncomments the block below and runs scripts/gen.sh); docs/PUSH.md has the rest.
     #   entitlements:
     #     path: ios/L1ne.entitlements
     #     properties:
     #       aps-environment: development    # Xcode swaps this to production for archives (TestFlight / App Store) on its own
-    # Also needed then: a push proxy holding the APNs key (see the push-proxy plan), and PushKit registration in CallKitManager.
+    # Also needed then: a relay holding the APNs key (relay/).
     scheme:
       testTargets: [L1neTests, L1neUITests]     # so `xcodebuild test -scheme L1ne` runs them
     info:

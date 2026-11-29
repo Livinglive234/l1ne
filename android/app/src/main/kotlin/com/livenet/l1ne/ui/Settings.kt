@@ -311,7 +311,8 @@ fun AccountEditorScreen(id: String?, onSubmit: ((Account, String) -> Unit)? = nu
     fun save() {
         val acc = if (isNew) a.finishedNew(server) else a.withServer(a.domain)
         if (isNew && onSubmit != null) { onSubmit(acc, secret); onBack(); return }     // a new account is only kept once the PBX accepts the login (the welcome screen checks)
-        app.store.save(acc, secret.ifEmpty { null }); if (turnSecret.isNotEmpty()) app.store.saveTurnSecret(acc.id, turnSecret)
+        val keep = app.store.account(acc.id)?.pushId ?: ""         // the relay's id for this account was set after the editor opened; the editor does not own it
+        app.store.save(acc.copy(pushId = keep), secret.ifEmpty { null }); if (turnSecret.isNotEmpty()) app.store.saveTurnSecret(acc.id, turnSecret)
         app.engine.register(acc); onBack()
     }
 

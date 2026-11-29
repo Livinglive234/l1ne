@@ -128,6 +128,22 @@ jobs:
             cp android/app/build/outputs/apk/debug/app-debug.apk "L1ne-android-debug-${GITHUB_SHA::7}.apk"
           fi
 
+      # The Google edition: the same app plus Firebase Cloud Messaging (Google's libraries), for phones that have Google services. The main APKs above carry no Google code and use
+      # UnifiedPush. Built only for a release and only when the Firebase project is configured (repository secrets L1NE_FCM_PROJECT_ID, _APP_ID, _API_KEY, _SENDER_ID).
+      - name: Google edition (releases, when configured)
+        if: env.RELEASE_TAG != ''
+        env:
+          FCM_PROJECT_ID: ${{ secrets.L1NE_FCM_PROJECT_ID }}
+          FCM_APP_ID: ${{ secrets.L1NE_FCM_APP_ID }}
+          FCM_API_KEY: ${{ secrets.L1NE_FCM_API_KEY }}
+          FCM_SENDER_ID: ${{ secrets.L1NE_FCM_SENDER_ID }}
+        working-directory: android
+        run: |
+          if [ -z "$FCM_PROJECT_ID" ] || [ -z "$FCM_APP_ID" ] || [ -z "$FCM_API_KEY" ]; then echo "The Firebase project is not configured: no Google edition."; exit 0; fi
+          ./gradlew --no-daemon -Pl1ne.splits=true -Pl1ne.fcm=true "-Pl1ne.fcm.projectId=$FCM_PROJECT_ID" "-Pl1ne.fcm.appId=$FCM_APP_ID" "-Pl1ne.fcm.apiKey=$FCM_API_KEY" "-Pl1ne.fcm.senderId=$FCM_SENDER_ID" :app:assembleRelease
+          cd ..
+          for abi in arm64-v8a armeabi-v7a universal; do cp "android/app/build/outputs/apk/release/app-$abi-release.apk" "L1ne-${RELEASE_TAG}-android-google-$abi.apk"; done
+
       - uses: actions/upload-artifact@v7
         with:
           name: L1ne-android

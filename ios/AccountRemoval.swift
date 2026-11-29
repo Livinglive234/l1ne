@@ -5,6 +5,7 @@ extension AccountStore {
     /// (its vCard link, CardDAV or LDAP), and the account itself.
     /// The editor and the swipe in the Accounts list both end here, so they always do the same thing.
     @MainActor func removeCompletely(_ id: UUID, engine: SIPEngine) {
+        if let a = account(id) { PushManager.shared.removeAccount(a) }
         engine.unregister(id)
         MessageStore.shared.removeAccount(id)
         CallLogStore.shared.removeAccount(id)

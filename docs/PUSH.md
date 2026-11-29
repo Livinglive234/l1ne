@@ -1,6 +1,10 @@
-# Push design (draft)
+# Push
 
-Status: design only, nothing built yet. Written so the data rules are fixed before any code exists.
+**Status.** Built and tested against the mock servers: the relay (`relay/`), Android (UnifiedPush for any phone, FCM in an optional Google edition) and the iPhone side (PushKit and CallKit
+wake-ups, written so it only needs the Apple account to go live). Not yet run against a real Apple or Google push service, a real distributor on a deGoogled phone, or a real PBX: see "What
+is left to check" at the end.
+
+The data rules below were fixed before any code was written, and the relay keeps them (its tests check them).
 
 ## The problem
 
@@ -17,7 +21,7 @@ Chosen when an account is added, changeable in the account editor. Default is **
 |---|---|---|---|
 | 1. No push | none | nothing | the phone only |
 | 2. Webhook push | one snippet for the PBX admin | push token + hashed webhook secret | the phone only |
-| 3. Self-hosted proxy | run the proxy | nothing but the token (relay) | the user's own proxy |
+| 3. Own proxy | your own proxy calls the wake-up address | nothing but the token (relay) | the user's own proxy |
 | ~~4. Hosted registration proxy~~ | none | the SIP login and call signalling | **Decided against, see below** |
 
 Mode 1 says plainly in the app that calls will not arrive while L1ne is closed or suspended.
@@ -67,3 +71,66 @@ and LiveNet holds none. Revisit only if that changes. The App Store privacy labe
 3. Relay, PushKit and CallKit wake-up, webhook mode, FreePBX/Asterisk snippet.
 4. Self-hosted proxy.
 5. Android FCM.
+
+## What is built (and how to try it)
+
+- **The relay** (`relay/`, Python, self-hostable, Dockerfile): registers a phone, and on a wake-up sends the push by APNs VoIP, FCM or UnifiedPush. See [relay/README.md](../relay/README.md) for settings and
+  the interface. Tests (`tests/relay/run.sh`) run it against fake APNs, FCM and UnifiedPush servers, and check the data rules: the stored record, no secret in the database, an event type as the
+  only log, tokens that providers report dead deleted at once, the 60-day purge, rate limits, and that a relay on the open internet refuses a UnifiedPush endpoint that points at a private address.
+- **Per account** (Account editor, Push): None, PBX webhook or Own proxy, and the relay's address. L1ne registers the account with the relay and shows the **wake-up address** and the **secret**
+  to put in the PBX webhook or your proxy (a Bearer token). Turning push off, or removing the account, removes the record from the relay at once.
+- **A wake-up** shows the call right away and registers again; the SIP INVITE that follows is the call. On the iPhone the call is reported to CallKit first (a rule of iOS) as "Incoming call" and the
+  INVITE takes it over; if the person answered or declined in the gap, that is applied to the INVITE; if no INVITE comes within 20 seconds the placeholder ends as unanswered.
+- **Plain http** to a relay is only accepted in debug builds and only for your own network; a release build needs https (the secret must not cross a network unprotected). For a relay at home put
+  it behind HTTPS (a reverse proxy, or `tailscale serve`).
+
+## Android: three ways, two builds
+
+| Way | Phones | Notes |
+|---|---|---|
+| **UnifiedPush** | any phone, with or without Google | Needs a distributor app (ntfy is the usual one, and can be self-hosted). Settings, Push chooses it. The main APK uses this and contains no Google code. |
+| **FCM** | phones with Google services | Only in the **Google edition** (`-Pl1ne.fcm=true`, release asset `L1ne-<tag>-android-google-<abi>.apk`): it adds Firebase Cloud Messaging. Needs a Firebase project (free) owned by this project: its four values are the repository secrets `L1NE_FCM_PROJECT_ID`, `_APP_ID`, `_API_KEY`, `_SENDER_ID`, and the relay needs the project's service-account key (`L1NE_FCM_SERVICE_ACCOUNT`). Without the secrets CI builds no Google edition. |
+| **Foreground service** | everything | Already there ("Keep running"): a small notification keeps L1ne registered. No push needed. |
+
+The UnifiedPush message is not read: any message is a wake-up. Its content is the relay's call id, over TLS to your distributor's server.
+
+## PBX webhook (mode 2)
+
+The PBX calls `POST <relay>/v1/wake/<push id>` with the header `Authorization: Bearer <secret>` when a call arrives for the extension. Any HTTP client does. For Asterisk and FreePBX this is a dialplan snippet
+that fires the request **before** the `Dial()`, then waits until the contact has registered again (Asterisk fails a dial at once when the contact has expired). This is a sketch, **not yet tried against a real PBX**;
+FreePBX users put the equivalent in a custom context or a pre-dial hook:
+
+```
+; wake the phone, then give it up to 15 seconds to register again
+exten => _X.,1,Set(CURLOPT(httpheader)=Authorization: Bearer YOUR-SECRET)
+ same => n,Set(WOKE=${CURL(https://push.example.org/v1/wake/YOUR-PUSH-ID,)})        ; a POST (the second argument is the body)
+ same => n,Set(TRIES=0)
+ same => n,While($[${TRIES} < 15 & "${PJSIP_DIAL_CONTACTS(${EXTEN})}" = ""])
+ same => n,Wait(1)
+ same => n,Set(TRIES=$[${TRIES} + 1])
+ same => n,EndWhile()
+ same => n,Dial(PJSIP/${EXTEN})
+```
+
+## Own proxy (mode 3)
+
+A proxy that keeps the phone's registration alive (Kamailio, Flexisip) calls the same wake-up address when an INVITE arrives for a phone that is asleep. Which proxy to recommend, and how it keeps registrations
+alive towards servers that restrict source addresses, is still open (see ROADMAP).
+
+## When the Apple account exists
+
+The iPhone side is finished except for what needs the paid team. In order:
+1. Create an **APNs key** (a `.p8`) in the developer portal, and note its Key ID and the Team ID.
+2. Give the App ID `com.livenet.l1ne` the **Push Notifications** capability.
+3. `L1NE_TEAM_ID=XXXXXXXXXX scripts/enable-apple-push.sh` adds the `aps-environment` entitlement and regenerates the project (the `voip` background mode is already set).
+4. Run the relay with `L1NE_APNS_KEY_FILE`, `L1NE_APNS_KEY_ID`, `L1NE_APNS_TEAM_ID` (and `L1NE_APNS_BUNDLE_ID` if it differs).
+5. Build to a device, switch an account's push on, check the relay's status line says Registered, lock the phone and call it. Development builds use Apple's sandbox host automatically (the app sends `sandbox`
+   when the build carries a development profile); TestFlight and the App Store use production.
+6. TestFlight external testing needs a privacy policy URL and a review account on a test extension.
+
+## What is left to check
+
+- A real APNs push (needs the account), a real FCM push (needs the Firebase project), and a real UnifiedPush distributor on a phone without Google: Android lets an app start a call from the background only in
+  some situations, and distributors usually need to be exempt from battery optimization. The connector library raises its service to the foreground for the wake-up; whether that is enough on every phone is the question.
+- The PBX snippet above against a real Asterisk or FreePBX.
+- Which proxy to base mode 3 on.

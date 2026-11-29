@@ -20,7 +20,11 @@ struct Account: Codable, Identifiable, Equatable {
     var username = ""
     var authUser = ""                 // blank = same as username
     var contactsURL = ""              // where its contacts were last imported from (manual re-import only)
-    var pushGateway = ""              // LATER (push proxy, see docs/ROADMAP.md): unused until then
+    /// Push (docs/PUSH.md): how a call reaches this account while L1ne is closed. none by default. webhook: the PBX calls the wake-up address when a call arrives. proxy: your own proxy does.
+    enum PushMode: String, Codable, CaseIterable { case none, webhook, proxy }
+    var pushMode = PushMode.none
+    var pushRelay = ""                // the relay this account is registered with, e.g. https://push.example.org (empty: not chosen yet)
+    var pushId = ""                   // the id the relay gave this account; the wake-up address is <relay>/v1/wake/<pushId>. The secret lives in the Keychain
     var dialStripPrefix = ""          // dial rules: remove this, then add dialAddPrefix
     var dialAddPrefix = ""
     var outboundPrefix = ""           // put in front of numbers that look like outside numbers (10 digits, or 1 + 10), never extensions; e.g. 9
@@ -155,7 +159,7 @@ struct Account: Codable, Identifiable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id, label, displayName, domain, port, transport, registrarURI, outboundProxy, expires, enabled, media, mediaMandatory
-        case username, authUser, contactsURL, pushGateway, dialStripPrefix, dialAddPrefix, outboundPrefix, intlPrefix, formatWithPrefix, plusTo00
+        case username, authUser, contactsURL, pushMode, pushRelay, pushId, dialStripPrefix, dialAddPrefix, outboundPrefix, intlPrefix, formatWithPrefix, plusTo00
         case voicemailURI, mwiEnabled, iceEnabled, turnEnabled, stunServer, turnUser, autoAnswer, autoAnswerMic, autoAnswerFrom, zrtpAllowClear, zrtpStrongest, zrtpWords
     }
 
@@ -178,7 +182,9 @@ struct Account: Codable, Identifiable, Equatable {
         username = try c.decodeIfPresent(String.self, forKey: .username) ?? def.username
         authUser = try c.decodeIfPresent(String.self, forKey: .authUser) ?? def.authUser
         contactsURL = try c.decodeIfPresent(String.self, forKey: .contactsURL) ?? def.contactsURL
-        pushGateway = try c.decodeIfPresent(String.self, forKey: .pushGateway) ?? def.pushGateway
+        pushMode = try c.decodeIfPresent(PushMode.self, forKey: .pushMode) ?? def.pushMode
+        pushRelay = try c.decodeIfPresent(String.self, forKey: .pushRelay) ?? def.pushRelay
+        pushId = try c.decodeIfPresent(String.self, forKey: .pushId) ?? def.pushId
         dialStripPrefix = try c.decodeIfPresent(String.self, forKey: .dialStripPrefix) ?? def.dialStripPrefix
         dialAddPrefix = try c.decodeIfPresent(String.self, forKey: .dialAddPrefix) ?? def.dialAddPrefix
         outboundPrefix = try c.decodeIfPresent(String.self, forKey: .outboundPrefix) ?? def.outboundPrefix
@@ -255,6 +261,7 @@ final class AccountStore: ObservableObject {
         accounts.removeAll { $0.id == id }
         Keychain.delete(id.uuidString)
         Keychain.delete(id.uuidString + ".turn")
+        Keychain.delete(id.uuidString + ".push")
         if selectedID == id { selectedID = accounts.first?.id; UserDefaults.standard.set(selectedID?.uuidString, forKey: selectedKey) }
         persist()
     }

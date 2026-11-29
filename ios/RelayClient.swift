@@ -1,0 +1,70 @@
+import Foundation
+
+/// What the app accepts as the address of a push relay: https always; plain http only in debug builds and only for an address on your own network (the wake-up secret must not cross a network unprotected).
+enum RelayURL {
+    static func clean(_ input: String, localHTTP: Bool = false) -> String? {
+        var s = input.trimmingCharacters(in: .whitespaces)
+        while s.hasSuffix("/") { s.removeLast() }
+        guard let re = try? NSRegularExpression(pattern: #"^(https?)://([^/:?#\s]+|\[[0-9a-fA-F:]+\])(:\d{1,5})?(/[^?#\s]*)?$"#),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+              let scheme = Range(m.range(at: 1), in: s).map({ String(s[$0]) }), let host = Range(m.range(at: 2), in: s).map({ String(s[$0]) }) else { return nil }
+        return scheme == "https" || (localHTTP && isLocal(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))) ? s : nil
+    }
+    static func isLocal(_ host: String) -> Bool {
+        let h = host.lowercased()
+        if h == "localhost" || h.hasSuffix(".local") || h.hasSuffix(".lan") || h.hasSuffix(".home.arpa") || h == "::1" { return true }
+        let p = h.split(separator: ".").compactMap { Int($0) }
+        if p.count == 4 && h.allSatisfy({ $0.isNumber || $0 == "." }) { return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16...31).contains(p[1])) || (p[0] == 169 && p[1] == 254) }
+        return h.contains(":") && (h.hasPrefix("fc") || h.hasPrefix("fd") || h.hasPrefix("fe80"))
+    }
+    /// The address the PBX (or your proxy) calls when a call arrives.
+    static func wake(_ relay: String, _ pushId: String) -> String { relay.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/wake/" + pushId }
+    #if DEBUG
+    static let allowLocalHTTP = true
+    #else
+    static let allowLocalHTTP = false
+    #endif
+}
+
+/// Talks to a push relay (relay/README.md). Nothing here logs an address, a token or a secret.
+enum RelayClient {
+    struct Registered { let pushId: String; let secret: String }
+    struct Failure: Error { let gone: Bool; let text: String }
+
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 15; c.waitsForConnectivity = false
+        return URLSession(configuration: c, delegate: NoRedirect(), delegateQueue: nil)
+    }()
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+    }
+
+    private static func send(_ method: String, _ url: String, secret: String? = nil, body: [String: Any]? = nil) async throws -> [String: Any] {
+        guard let u = URL(string: url) else { throw Failure(gone: false, text: "The relay address is not valid.") }
+        var r = URLRequest(url: u); r.httpMethod = method
+        if let secret { r.setValue("Bearer " + secret, forHTTPHeaderField: "Authorization") }
+        if let body { r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await session.data(for: r) } catch { throw Failure(gone: false, text: "The relay could not be reached.") }
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if (200...299).contains(code) { return json }
+        let why = json["error"] as? String ?? ""
+        throw Failure(gone: code == 404 || code == 410, text: why.isEmpty ? "The relay answered \(code)." : "The relay says: \(why)")
+    }
+
+    /// A new record for this phone and account. platform is "apns".
+    static func register(relay: String, platform: String, token: String, sandbox: Bool) async throws -> Registered {
+        let j = try await send("POST", relay + "/v1/devices", body: ["platform": platform, "token": token, "sandbox": sandbox])
+        guard let id = j["push_id"] as? String, let s = j["secret"] as? String else { throw Failure(gone: false, text: "The relay answered in a way L1ne does not understand.") }
+        return Registered(pushId: id, secret: s)
+    }
+    /// The token changed. A Failure with gone = true means the relay no longer knows this record (register again).
+    static func update(relay: String, pushId: String, secret: String, platform: String, token: String, sandbox: Bool) async throws {
+        _ = try await send("PUT", relay + "/v1/devices/" + pushId, secret: secret, body: ["platform": platform, "token": token, "sandbox": sandbox])
+    }
+    /// "Remove this device": the relay forgets it at once. Already gone counts as done.
+    static func delete(relay: String, pushId: String, secret: String) async throws {
+        do { _ = try await send("DELETE", relay + "/v1/devices/" + pushId, secret: secret) } catch let f as Failure where f.gone { }
+    }
+}

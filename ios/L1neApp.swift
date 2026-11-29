@@ -5,7 +5,7 @@ struct L1neApp: App {
     @Environment(\.scenePhase) private var phase
     @StateObject private var settings = AppSettings.shared
 
-    init() { Compat.prepare(); DirectorySync.shared.registerBackground() }
+    init() { Compat.prepare(); DirectorySync.shared.registerBackground(); Task { @MainActor in PushManager.shared.start() } }
 
     var body: some Scene {
         WindowGroup {
