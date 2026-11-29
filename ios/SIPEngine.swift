@@ -457,7 +457,7 @@ final class SIPEngine: ObservableObject {
     /// Watches the contacts that have "Show their status" on, and stops for the others.
     func syncPresence(_ list: [Contact]? = nil) {
         guard started else { return }
-        let want = Set((list ?? ContactsStore.shared.contacts).filter { $0.watch == true && $0.address.contains("@") }.map { $0.address.lowercased() })
+        let want = Set((list ?? ContactsStore.shared.contacts).filter { $0.watch != false && $0.address.contains("@") }.map { $0.address.lowercased() })
         for a in want.subtracting(watching) { _ = l1ne_presence_watch("sip:" + a) }
         for a in watching.subtracting(want) { l1ne_presence_unwatch("sip:" + a); presence[a] = nil }
         watching = want

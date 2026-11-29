@@ -71,7 +71,7 @@ typealias ImportSummary = com.livenet.l1ne.core.ImportSummary
 class ContactsStore(context: Context) {
     private val file = JsonFile(context, "contacts.json")
     private val _contacts = MutableStateFlow(file.read().let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { o ->
-        Contact(o.getString("id"), o.getString("name"), o.getString("address"), o.optString("accountID").ifEmpty { null }, o.optBoolean("imported"), o.optString("source").ifEmpty { null }, o.optBoolean("favorite"), o.optBoolean("watch")) } } })
+        Contact(o.getString("id"), o.getString("name"), o.getString("address"), o.optString("accountID").ifEmpty { null }, o.optBoolean("imported"), o.optString("source").ifEmpty { null }, o.optBoolean("favorite"), o.optBoolean("watch", true)) } } })
     val contacts: StateFlow<List<Contact>> = _contacts
     private fun commit(l: List<Contact>) { _contacts.value = l.sortedBy { it.name.lowercase() }
         file.write(JSONArray(_contacts.value.map { c -> JSONObject().put("id", c.id).put("name", c.name).put("address", c.address)

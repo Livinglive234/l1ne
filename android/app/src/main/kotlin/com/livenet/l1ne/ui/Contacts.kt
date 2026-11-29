@@ -194,7 +194,7 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
                     Text("SIP address", style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted)
                     SelectionContainer { Text(p.address) }
                     if (accounts.size > 1 && account != null) Text("via ${account.titleWithUser}", style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted)
-                    if (p.address.contains("@")) SwitchRow("Show their status", watching, subtitle = "Whether they are free or on a call, as your PBX reports it. Needs your PBX to share it.") { app.contacts.setWatch(p.address, p.name, p.accountID, it) }
+                    if (p.address.contains("@")) SwitchRow("Show their status", watching, subtitle = "Whether they are free or on a call, as your PBX reports it. On for everyone unless you turn it off; needs your PBX to share it.") { app.contacts.setWatch(p.address, p.name, p.accountID, it) }
                 }
             }
             // every call with this person, newest first, each with how it went and how it was encrypted

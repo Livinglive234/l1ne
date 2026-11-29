@@ -9,7 +9,7 @@ struct Contact: Codable, Identifiable, Equatable {
     var accountID: UUID?          // which account dials it; nil = the first account
     var imported = false
     var favorite: Bool?           // starred: listed first in Contacts
-    var watch: Bool?              // show their status (available, on a call…) from the PBX
+    var watch: Bool?              // show their status (available, on a call…) from the PBX; nil = on, false = turned off
     var source: String?           // "link", "file", "picker", or "dir:<id>" for a synced directory; nil = typed in
 
     var user: String { String(address.split(separator: "@").first ?? "") }

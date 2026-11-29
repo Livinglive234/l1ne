@@ -277,7 +277,7 @@ class WireTest {
         val contacts = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).contacts
         val address = "1001@$host"; val key = address.lowercase()
         val a = registered(account("7100")); http("/presence?user=1001&state=available")
-        main { contacts.setWatch(address, "Presence Pat", a.id, true) }
+        main { contacts.add("Presence Pat", address, a.id) }   // a new contact is watched without being asked
         try {
             waitFor("the first status") { engine.presence.value[key] == com.livenet.l1ne.sip.SipEngine.Presence.AVAILABLE }
             val P = com.livenet.l1ne.sip.SipEngine.Presence

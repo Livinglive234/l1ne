@@ -235,7 +235,7 @@ final class WireTests: XCTestCase {
     func testAWatchedContactShowsWhateverThePbxReportsAndStopsWhenUnwatched() throws {
         let store = ContactsStore.shared; let address = "1001@\(host)"
         let a = try registered(account("7100")); _ = http("/presence?user=1001&state=available")
-        store.setWatch(address: address, name: "Presence Pat", account: a.id, true)
+        _ = store.add(name: "Presence Pat", address: address, account: a.id)          // a new contact is watched without being asked
         defer { _ = http("/presence?user=1001&state=available"); store.remove(store.contacts.filter { $0.address == address }.map(\.id)) }
         try waitFor("the first status") { engine.presence[address] == .available }
         for (state, expected) in [("busy", Presence.busy), ("ringing", .ringing), ("away", .away), ("offline", .offline), ("available", .available)] {
