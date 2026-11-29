@@ -80,7 +80,7 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
         }
         Spacer(Modifier.height(20.dp))
         Text(name, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = CallText, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        if (confNames.isNotEmpty()) Text(confNames, fontSize = 15.sp, color = CallMuted, maxLines = 3, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (confNames.isNotEmpty()) Text("$confNames  ›", fontSize = 15.sp, color = CallMuted, maxLines = 3, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.clickable { list = true })          // the people in it; "Private" is in that list
         Text(status, color = CallMuted, fontSize = 20.sp, modifier = Modifier.padding(top = 6.dp))
         if (live) when (enc[call.id]) {
             SipEngine.Security.SRTP -> Label(Icons.Filled.Lock, "Encrypted by SRTP (point to point)", CallBrand)
@@ -277,6 +277,7 @@ private fun CallsListDialog(engine: SipEngine, onClose: () -> Unit) {
     AlertDialog(onClose, containerColor = CallSheet, title = { Text("Calls", color = CallText) }, text = {
         Column { calls.forEach { c -> Row(Modifier.fillMaxWidth().clickable { engine.switchTo(c.id); onClose() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text(app.contacts.nameFor(c), color = CallText); Text(if (!c.active) (if (c.incoming) "Incoming" else "Calling") else if (c.id in held) "On hold" else "Active" + (if (c.id in engine.conference.value) " · in the conference" else ""), fontSize = 12.sp, color = CallMuted) }
+            if (c.id in engine.conference.value) TextButton({ engine.splitPrivate(c.id); onClose() }) { Text("Private") }
             if (c.id == engine.currentCall?.id) Icon(Icons.Filled.CheckCircle, null, tint = CallBrand)
             IconButton({ engine.hangup(c.id) }) { Icon(Icons.Filled.CallEnd, "Hang up", tint = CallDanger) } } } } },
         confirmButton = { TextButton(onClose) { Text("Done") } })

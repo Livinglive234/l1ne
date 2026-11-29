@@ -26,7 +26,7 @@ void l1ne_conf_set(const int *calls, int n) {
 }
 int l1ne_conf_members(int out[L1NE_CONF_MAX]) { LOCK(); int n = g_n; for (int i = 0; i < n; i++) out[i] = g_members[i]; UNLOCK(); return n; }
 
-static int conf_remove(int call) {
+int l1ne_conf_leave(int call) {
     LOCK();
     int at = -1; for (int i = 0; i < g_n; i++) if (g_members[i] == call) at = i;
     if (at < 0) { UNLOCK(); return 0; }
@@ -70,7 +70,7 @@ void l1ne_media_up(int call) {
 
 int l1ne_call_gone(int call) {
     if (call >= 0 && call < MUTE_MAX) g_muted[call] = 0;
-    return conf_remove(call);
+    return l1ne_conf_leave(call);
 }
 
 int l1ne_conf_is_connected(int from, int to) {

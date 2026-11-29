@@ -19,6 +19,10 @@ int l1ne_conf_members(int out[L1NE_CONF_MAX]);
 void l1ne_conf_apply(void);
 /* 1 when call `from`'s audio is connected to call `to`'s in the bridge (for tests and diagnostics). */
 int l1ne_conf_is_connected(int from, int to);
+/* A call leaves the conference but stays up ("private": talking to one member alone). Its connections to the others are cut; with one member left the conference is over.
+ * Returns 1 when that ended the conference. */
+int l1ne_conf_leave(int call);
+
 /* Mute: the microphone off (on = 1) or on for a call, and for every member when the call is in a conference. It is remembered, so it can be set before the call's media is up
  * (an auto-answered call with the microphone off), and it holds across hold, resume and media changes. */
 void l1ne_mute_set(int call, int on);

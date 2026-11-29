@@ -12,3 +12,16 @@ void l1ne_call_codec_name(int call, char *out, size_t cap) {
     size_t n = (size_t)si.info.aud.fmt.encoding_name.slen; if (n >= cap) n = cap - 1;
     memcpy(out, si.info.aud.fmt.encoding_name.ptr, n); out[n] = 0;
 }
+
+void l1ne_waiting_beep(void) {
+    static pj_pool_t *pool; static pjmedia_port *tone; static pjsua_conf_port_id slot = PJSUA_INVALID_ID;
+    if (!tone) {                                                    /* a tone generator on the conference bridge, wired to the sound device, built the first time */
+        pool = pjsua_pool_create("l1ne_beep", 1024, 1024);
+        if (!pool || pjmedia_tonegen_create(pool, 16000, 1, 320, 16, 0, &tone) != PJ_SUCCESS) { tone = NULL; return; }
+        if (pjsua_conf_add_port(pool, tone, &slot) != PJ_SUCCESS) { tone = NULL; return; }
+        pjsua_conf_connect(slot, 0);
+    }
+    pjmedia_tone_desc d; memset(&d, 0, sizeof d);
+    d.freq1 = 440; d.on_msec = 300; d.off_msec = 0; d.volume = 0;
+    pjmedia_tonegen_play(tone, 1, &d, 0);
+}

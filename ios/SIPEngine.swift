@@ -592,6 +592,31 @@ final class SIPEngine: ObservableObject {
     }
     /// An incoming call while another call is going on: the person can hold the current call and accept, end it and accept, or decline.
     var waitingCall: CallInfo? { calls.contains(where: { $0.connected }) ? calls.first(where: { $0.incoming && !$0.connected }) : nil }
+    /// "Private": talk to one member of a conference alone. It leaves the conference and stays live; the others are put on hold (merge brings it back).
+    func splitPrivate(_ id: Int32) {
+        guard conference.contains(id) else { return }
+        let others = conference.filter { $0 != id }
+        _ = l1ne_conf_leave(id); syncConference()
+        for o in others { setHold(o, on: true) }
+        if held.contains(id) { setHold(id, on: false) }
+        currentCallID = id
+    }
+
+    /// The call-waiting beep, now and every ten seconds while a call is waiting. (`waitingBeepCount` is for the tests.)
+    private(set) var waitingBeepCount = 0
+    private var beepTask: Task<Void, Never>?
+    private func updateWaitingBeep() {
+        if waitingCall == nil { beepTask?.cancel(); beepTask = nil; return }
+        guard beepTask == nil else { return }
+        beepTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled, self?.waitingCall != nil {
+                l1ne_waiting_beep(); self?.waitingBeepCount += 1
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+            }
+            self?.beepTask = nil
+        }
+    }
+
     /// "End & accept": the live call ends, the waiting one is answered.
     func answerEndingCurrent(_ id: Int32) {
         if let cur = calls.first(where: { $0.connected && $0.id != id }) { hangup(cur.id) }
@@ -842,6 +867,7 @@ final class SIPEngine: ObservableObject {
 
     /// The tone you hear while a call you placed is going through and ringing: L1ne's own, unless you let the PBX's early media through instead.
     private func updateRingback() {
+        updateWaitingBeep()
         let early = AppSettings.shared.acceptEarlyMedia
         let tone = calls.contains { RingbackRule.wanted(outgoing: !$0.incoming, answered: $0.connected, waiting: $0.waiting, acceptEarlyMedia: early) }
         if tone { RingbackPlayer.shared.start(AppSettings.shared.ringbackTone) } else { RingbackPlayer.shared.stop() }

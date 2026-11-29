@@ -311,7 +311,7 @@ struct CallScreen: View {
             VStack(spacing: 8) {
                 if engine.conference.contains(c.id) {                                       // merged calls: one screen for all of them
                     Text("Conference call").font(.system(size: 36, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
-                    Text(engine.conference.compactMap { id in engine.calls.first { $0.id == id }?.remote }.joined(separator: ", ")).font(.callout).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineLimit(3)
+                    Button { showCalls = true } label: { Text(engine.conference.compactMap { id in engine.calls.first { $0.id == id }?.remote }.joined(separator: ", ") + "  ›").font(.callout).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineLimit(3) }.buttonStyle(.plain)         // the people in it; "Private" is in that list
                 } else {
                 Text(c.remote).font(.system(size: 36, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
                 }
@@ -605,6 +605,7 @@ struct CallsListSheet: View {
                             }
                         }.buttonStyle(.plain)
                         Spacer()
+                        if engine.conference.contains(c.id) { Button("Private") { engine.splitPrivate(c.id); dismiss() }.buttonStyle(.bordered).font(.footnote) }
                         if c.id == engine.currentCall?.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.brand) }
                         Button { engine.hangup(c.id) } label: { Image(systemName: "phone.down.fill").foregroundStyle(Theme.danger) }.buttonStyle(.plain)
                     }

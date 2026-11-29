@@ -100,7 +100,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
                 _calls.value = if (ci.ended) _calls.value.filter { it.id != a } else if (old == null) _calls.value + ci else _calls.value.map { if (it.id == a) ci.copy(accountID = old.accountID) else it }
                 if (ci.active && old?.active != true && settings.autoRecord) toggleRecord(a)
                 if (type == "incoming" && f.getOrNull(6) == "1") maybeAutoAnswer(a)
-                updateAudio(); updateRingback()
+                updateAudio(); updateRingback(); updateWaitingBeep()
                 if (ci.ended) {
                     val zrtpEnded = zrtp.value[a]; val encEnded = encryption.value[a]
                     Native.nCallGone(a); syncConference()          // a member left: the others carry on, and with one left it is an ordinary call again
@@ -288,6 +288,25 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         val takenOver = _calls.value.any { it.active && it.id !in conference.value && it.id !in held.value }
         if (id in conference.value && !takenOver) telecom?.held(id, false) else if (id !in held.value) toggleHold(id)
     }
+    /** "Private": talk to one member of a conference alone. It leaves the conference and stays live; the others are put on hold (merge brings it back). */
+    fun splitPrivate(id: Int) {
+        if (id !in conference.value) return
+        val others = conference.value.filter { it != id }
+        Native.nConfLeave(id); syncConference()
+        others.forEach { setHold(it, true) }
+        if (id in held.value) setHold(id, false)
+        currentId.value = id
+    }
+
+    /** The call-waiting beep, now and every ten seconds while a call is waiting. (waitingBeepCount is for the tests.) */
+    var waitingBeepCount = 0; private set
+    private val beeper = object : Runnable { override fun run() { if (waitingCall == null) return; Native.nWaitingBeep(); waitingBeepCount++; main.postDelayed(this, 10_000) } }
+    private var beeping = false
+    private fun updateWaitingBeep() {
+        if (waitingCall == null) { beeping = false; main.removeCallbacks(beeper) }
+        else if (!beeping) { beeping = true; main.post(beeper) }
+    }
+
     /** "End & accept": the live call ends, the waiting one is answered. */
     fun answerEndingCurrent(id: Int) { _calls.value.firstOrNull { it.active && it.id != id }?.let { hangup(it.id) }; answer(id) }
 

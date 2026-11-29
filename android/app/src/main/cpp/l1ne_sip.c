@@ -190,6 +190,8 @@ JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nDtmf(JNIEnv *env, jclas
     (void)c; reg_thread(); if (!l1ne_call_live(call)) return; const char *s = (*env)->GetStringUTFChars(env, d, NULL); pj_str_t p = pj_str((char *)s); pjsua_call_dial_dtmf(call, &p); (*env)->ReleaseStringUTFChars(env, d, s);
 }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nMute(JNIEnv *e, jclass c, jint call, jboolean on) { (void)e; (void)c; reg_thread(); if (l1ne_call_live(call)) l1ne_mute_set(call, on ? 1 : 0); }
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nWaitingBeep(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); l1ne_waiting_beep(); }
+JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nConfLeave(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); return l1ne_conf_leave(call) ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nMuted(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; return l1ne_mute_get(call) ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nConfSet(JNIEnv *env, jclass c, jintArray arr) {
     (void)c; reg_thread(); jsize n = arr ? (*env)->GetArrayLength(env, arr) : 0; int v[L1NE_CONF_MAX]; if (n > L1NE_CONF_MAX) n = L1NE_CONF_MAX;

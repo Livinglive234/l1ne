@@ -185,7 +185,8 @@ object CallNotifications {
             .setFullScreenIntent(open, true).setContentIntent(open)
             .setStyle(androidx.core.app.NotificationCompat.CallStyle.forIncomingCall(person, action(ctx, "decline", callId), action(ctx, "answer", callId))).build()
         runCatching { NotificationManagerCompat.from(ctx).notify(ID_INCOMING, n) }
-        Ringer.start(ctx)
+        val onACall = (ctx.applicationContext as L1neApplication).engine.calls.value.any { it.active && it.id != callId }
+        if (!onACall) Ringer.start(ctx)          // over a call in progress it is a call waiting: the beep (SipEngine) tells you, not the ringtone
     }
     /** A call that answered itself (auto answer): the incoming banner is replaced at once by one for the call in progress with the same full-screen intent, so the screen lights
      *  and the call screen opens just as for a call you answered (cancelling the banner, as for a normal answer, would also cancel the full-screen intent before it fired). */

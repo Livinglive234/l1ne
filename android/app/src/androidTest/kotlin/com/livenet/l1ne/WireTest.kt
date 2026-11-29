@@ -307,6 +307,22 @@ class WireTest {
         http("/invite?user=7100"); waitFor("a second, incoming call") { engine.calls.value.size == 2 && engine.waitingCall != null }
         return Triple(a, first, engine.waitingCall!!.id)
     }
+    @Test fun privateTakesOnePersonOutOfAConferenceAndHoldsTheRest() {
+        val (_, first, second) = twoCalls()
+        main { engine.mergeCalls() }; waitFor("the conference") { engine.held.value.isEmpty() && com.livenet.l1ne.sip.Native.nConfConnected(first, second) }
+        main { engine.splitPrivate(first) }
+        assertTrue(engine.conference.value.isEmpty(), "with two people it is no longer a conference")
+        assertEquals(first, engine.currentCall?.id)
+        waitFor("the other person to be on hold") { engine.held.value == setOf(second) }
+        waitFor("the two to be cut apart") { !com.livenet.l1ne.sip.Native.nConfConnected(first, second) && !com.livenet.l1ne.sip.Native.nConfConnected(second, first) }          // the bridge makes the change on its next tick
+        assertTrue(engine.canMerge, "they can be merged again")
+    }
+    @Test fun aCallWaitingBeepsUntilItIsAnsweredOrDeclined() {
+        val (_, _, waiting) = callWaiting()
+        waitFor("the first beep") { engine.waitingBeepCount >= 1 }
+        main { engine.hangup(waiting) }; waitFor("the waiting call to end") { engine.calls.value.size == 1 }
+        val n = engine.waitingBeepCount; Thread.sleep(1000); assertEquals(n, engine.waitingBeepCount, "no more beeps once nobody is waiting")
+    }
     @Test fun callWaitingOffersTheCallAndDeclineLeavesTheCurrentCallAlone() {
         val (_, first, waiting) = callWaiting()
         assertTrue(first != waiting)

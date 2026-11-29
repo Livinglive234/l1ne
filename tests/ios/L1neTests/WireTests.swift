@@ -268,6 +268,22 @@ final class WireTests: XCTestCase {
         _ = http("/invite?user=7100"); try waitFor("a second, incoming call") { engine.calls.count == 2 && engine.waitingCall != nil }
         return (a, first, engine.waitingCall!.id)
     }
+    func testPrivateTakesOnePersonOutOfAConferenceAndHoldsTheRest() throws {
+        let (_, first, second) = try twoCalls()
+        engine.mergeCalls(); try waitFor("the conference") { engine.held.isEmpty && l1ne_conf_is_connected(first, second) != 0 }
+        engine.splitPrivate(first)
+        XCTAssertTrue(engine.conference.isEmpty, "with two people it is no longer a conference")
+        XCTAssertEqual(engine.currentCall?.id, first)
+        try waitFor("the other person to be on hold") { engine.held == [second] }
+        try waitFor("the two to be cut apart") { l1ne_conf_is_connected(first, second) == 0 && l1ne_conf_is_connected(second, first) == 0 }          // the bridge makes the change on its next tick
+        XCTAssertTrue(engine.canMerge, "they can be merged again")
+    }
+    func testACallWaitingBeepsUntilItIsAnsweredOrDeclined() throws {
+        let (_, _, waiting) = try callWaiting()
+        try waitFor("the first beep") { engine.waitingBeepCount >= 1 }
+        engine.hangup(waiting); try waitFor("the waiting call to end") { engine.calls.count == 1 }
+        let n = engine.waitingBeepCount; pause(1); XCTAssertEqual(engine.waitingBeepCount, n, "no more beeps once nobody is waiting")
+    }
     func testCallWaitingOffersTheCallAndDeclineLeavesTheCurrentCallAlone() throws {
         let (_, first, waiting) = try callWaiting()
         XCTAssertNotEqual(first, waiting); XCTAssertFalse(engine.calls.first { $0.id == first }!.incoming)

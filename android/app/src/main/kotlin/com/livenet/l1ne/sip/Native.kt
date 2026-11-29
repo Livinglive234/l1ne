@@ -33,6 +33,8 @@ object Native {
     @JvmStatic external fun nConfApply()
     @JvmStatic external fun nCallGone(call: Int): Boolean             // the call is over: forget its mute and leave the conference (true when that ended the conference)
     @JvmStatic external fun nMuted(call: Int): Boolean
+    @JvmStatic external fun nWaitingBeep()                             // the call-waiting beep
+    @JvmStatic external fun nConfLeave(call: Int): Boolean            // a call leaves the conference but stays up (true when that ended the conference)
     @JvmStatic external fun nConfMembers(): IntArray
     @JvmStatic external fun nConfConnected(from: Int, to: Int): Boolean
     @JvmStatic external fun nCodecName(call: Int): String            // the codec a call uses (tests)
