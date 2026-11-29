@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""L1ne push relay: wakes a sleeping phone for an incoming call. See docs/PUSH.md for the design and the data rules, which this file keeps:
+
+  stored   push id, the device's push token (or UnifiedPush endpoint), the platform, a hash of the wake-up secret, the day it was made and the day it was last used
+  never    SIP accounts or passwords, PBX addresses, extensions, numbers, names, contacts, call history, IP addresses, request logs
+
+A wake-up carries a random call id and nothing else (no caller, no number). Three ways to reach a phone: APNs VoIP push (iPhone), FCM (Android with Google services)
+and UnifiedPush (any Android: the phone gives the app an endpoint URL and this relay POSTs to it).
+
+Run:  python3 l1ne_relay.py            (settings come from environment variables, see relay/README.md)
+"""
+import asyncio, base64, hashlib, hmac, ipaddress, json, os, secrets, socket, sqlite3, sys, time, uuid
+from urllib.parse import urlparse
+
+import aiohttp
+from aiohttp import web
+import httpx
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, padding, utils
+
+PLATFORMS = ("apns", "fcm", "unifiedpush")
+PURGE_DAYS = 60
+
+def env(name, default=""): return os.environ.get(name, default)
+def b64u(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+def today(): return time.strftime("%Y-%m-%d", time.gmtime())
+def event(kind): print("event:", kind, file=sys.stderr, flush=True)       # an event type only: never an id, a token, an address or a time of day
+
+# ---------- storage ----------
+class Store:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        self.db.execute("""create table if not exists devices (
+            push_id text primary key, secret_hash text not null, platform text not null, token text not null, sandbox integer not null default 0,
+            created text not null, last_seen text not null)""")
+    def add(self, platform, token, sandbox):
+        pid, secret = b64u(secrets.token_bytes(16)), b64u(secrets.token_bytes(32))
+        self.db.execute("insert into devices values (?,?,?,?,?,?,?)", (pid, hashlib.sha256(secret.encode()).hexdigest(), platform, token, int(sandbox), today(), today()))
+        return pid, secret
+    def get(self, pid): return self.db.execute("select push_id, secret_hash, platform, token, sandbox from devices where push_id=?", (pid,)).fetchone()
+    def touch(self, pid): self.db.execute("update devices set last_seen=? where push_id=?", (today(), pid))
+    def update(self, pid, platform, token, sandbox): self.db.execute("update devices set platform=?, token=?, sandbox=?, last_seen=? where push_id=?", (platform, token, int(sandbox), today(), pid))
+    def remove(self, pid): self.db.execute("delete from devices where push_id=?", (pid,))
+    def purge(self, days=PURGE_DAYS):
+        cutoff = time.strftime("%Y-%m-%d", time.gmtime(time.time() - days * 86400))
+        return self.db.execute("delete from devices where last_seen < ?", (cutoff,)).rowcount
+    def count(self): return self.db.execute("select count(*) from devices").fetchone()[0]
+
+def secret_ok(row, presented):
+    return bool(presented) and hmac.compare_digest(row[1], hashlib.sha256(presented.encode()).hexdigest())
+
+# ---------- the three ways to reach a phone ----------
+class Gone(Exception): """The provider says this token or endpoint is no longer valid: the record is deleted."""
+class Failed(Exception): """The provider could not be reached or refused for another reason."""
+
+def endpoint_allowed(url, allow_private):
+    """A UnifiedPush endpoint is an address the phone chose, so this server would POST to whatever a stranger registers: only https to public addresses (unless allowed)."""
+    u = urlparse(url)
+    if u.scheme not in ("https", "http") or not u.hostname: return False
+    if allow_private: return True
+    if u.scheme != "https": return False
+    try:
+        for fam, _, _, _, sa in socket.getaddrinfo(u.hostname, u.port or 443, type=socket.SOCK_STREAM):
+            ip = ipaddress.ip_address(sa[0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified: return False
+        return True
+    except OSError: return False
+
+class Apns:
+    """Apple VoIP push over HTTP/2 with a provider token (ES256, kept 40 minutes: Apple wants it renewed between 20 and 60)."""
+    def __init__(self, key_file, key_id, team_id, bundle_id, host="api.push.apple.com", sandbox_host="api.sandbox.push.apple.com", http2=True, scheme="https"):
+        self.key = serialization.load_pem_private_key(open(key_file, "rb").read(), None) if key_file else None
+        self.key_id, self.team_id, self.bundle_id, self.host, self.sandbox_host, self.scheme = key_id, team_id, bundle_id, host, sandbox_host, scheme
+        self.client = httpx.AsyncClient(http2=http2, timeout=10); self._jwt = None; self._jwt_at = 0
+    def enabled(self): return self.key is not None
+    def token(self):
+        if self._jwt and time.time() - self._jwt_at < 2400: return self._jwt
+        head = b64u(json.dumps({"alg": "ES256", "kid": self.key_id}).encode()); body = b64u(json.dumps({"iss": self.team_id, "iat": int(time.time())}).encode())
+        r, s = utils.decode_dss_signature(self.key.sign(f"{head}.{body}".encode(), ec.ECDSA(hashes.SHA256())))
+        self._jwt = f"{head}.{body}.{b64u(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"; self._jwt_at = time.time(); return self._jwt
+    async def send(self, token, sandbox, call_id):
+        host = self.sandbox_host if sandbox else self.host
+        try:
+            r = await self.client.post(f"{self.scheme}://{host}/3/device/{token}", content=json.dumps({"call_id": call_id}),
+                headers={"authorization": f"bearer {self.token()}", "apns-topic": f"{self.bundle_id}.voip", "apns-push-type": "voip", "apns-priority": "10", "apns-expiration": "0"})
+        except httpx.HTTPError: raise Failed("apns unreachable")
+        if r.status_code == 200: return
+        reason = ""
+        try: reason = r.json().get("reason", "")
+        except Exception: pass
+        if r.status_code == 410 or reason in ("BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"): raise Gone()
+        raise Failed(f"apns {r.status_code}")
+
+class Fcm:
+    """Firebase Cloud Messaging HTTP v1: a data-only, high-priority message, authorised with a service-account key (RS256 assertion exchanged for a short-lived token)."""
+    def __init__(self, service_account_file, api="https://fcm.googleapis.com", token_url=None):
+        self.sa = json.load(open(service_account_file)) if service_account_file else None
+        self.api = api; self.token_url = token_url or (self.sa or {}).get("token_uri", "https://oauth2.googleapis.com/token")
+        self.client = httpx.AsyncClient(timeout=10); self._tok = None; self._tok_until = 0
+    def enabled(self): return self.sa is not None
+    async def access_token(self):
+        if self._tok and time.time() < self._tok_until - 60: return self._tok
+        now = int(time.time()); head = b64u(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
+        body = b64u(json.dumps({"iss": self.sa["client_email"], "scope": "https://www.googleapis.com/auth/firebase.messaging", "aud": self.token_url, "iat": now, "exp": now + 3600}).encode())
+        key = serialization.load_pem_private_key(self.sa["private_key"].encode(), None)
+        sig = key.sign(f"{head}.{body}".encode(), padding.PKCS1v15(), hashes.SHA256())
+        try:
+            r = await self.client.post(self.token_url, data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": f"{head}.{body}.{b64u(sig)}"})
+            r.raise_for_status(); j = r.json()
+            self._tok, self._tok_until = j["access_token"], time.time() + int(j.get("expires_in", 3600)); return self._tok
+        except (httpx.HTTPError, ValueError, KeyError, TypeError): raise Failed("fcm auth")
+    async def send(self, token, sandbox, call_id):
+        tok = await self.access_token()
+        try:
+            r = await self.client.post(f"{self.api}/v1/projects/{self.sa['project_id']}/messages:send", headers={"authorization": f"Bearer {tok}"},
+                json={"message": {"token": token, "data": {"call_id": call_id}, "android": {"priority": "HIGH", "ttl": "30s"}}})
+        except httpx.HTTPError: raise Failed("fcm unreachable")
+        if r.status_code == 200: return
+        if r.status_code == 404 or (r.status_code == 400 and "INVALID_ARGUMENT" in r.text and "token" in r.text.lower()): raise Gone()
+        raise Failed(f"fcm {r.status_code}")
+
+class UnifiedPush:
+    """POSTs the wake-up to the endpoint the phone's distributor (ntfy, NextPush, ...) gave the app. Web Push headers ask for immediate delivery."""
+    def __init__(self, allow_private=False): self.allow_private = allow_private; self.client = httpx.AsyncClient(timeout=10, follow_redirects=False)
+    def enabled(self): return True
+    async def send(self, token, sandbox, call_id):
+        if not endpoint_allowed(token, self.allow_private): raise Gone()
+        try: r = await self.client.post(token, content=json.dumps({"call_id": call_id}), headers={"content-type": "application/json", "urgency": "high", "ttl": "30"})
+        except httpx.HTTPError: raise Failed("unifiedpush unreachable")
+        if r.status_code < 300: return
+        if r.status_code in (404, 410): raise Gone()
+        raise Failed(f"unifiedpush {r.status_code}")
+
+# ---------- a small in-memory limiter (nothing is written down) ----------
+class Limiter:
+    def __init__(self, per_minute): self.n = per_minute; self.hits = {}
+    def ok(self, key):
+        now = time.monotonic(); q = [t for t in self.hits.get(key, []) if now - t < 60]
+        if len(q) >= self.n: self.hits[key] = q; return False
+        q.append(now); self.hits[key] = q
+        if len(self.hits) > 5000: self.hits = {k: v for k, v in self.hits.items() if v and now - v[-1] < 60}
+        return True
+
+# ---------- the web service ----------
+def bearer(request):
+    h = request.headers.get("authorization", "")
+    return h[7:] if h.lower().startswith("bearer ") else ""
+
+def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_min=20):
+    wake_limit, reg_limit = Limiter(wake_per_min), Limiter(register_per_min)
+    routes = web.RouteTableDef()
+
+    def parse(j):
+        platform, token = j.get("platform"), j.get("token")
+        if platform not in PLATFORMS or not isinstance(token, str) or not token or len(token) > 2048: return None
+        if platform == "apns" and not all(c in "0123456789abcdefABCDEF" for c in token): return None
+        if platform == "unifiedpush" and not endpoint_allowed(token, allow_private): return None
+        if not senders[platform].enabled(): return None
+        return platform, token, bool(j.get("sandbox"))
+
+    @routes.get("/v1/health")
+    async def health(request): return web.json_response({"ok": True, "platforms": [p for p in PLATFORMS if senders[p].enabled()]})
+
+    @routes.post("/v1/devices")
+    async def register(request):
+        if not reg_limit.ok(request.remote or "-"): return web.json_response({"error": "slow down"}, status=429)
+        try: j = await request.json()
+        except Exception: return web.json_response({"error": "bad request"}, status=400)
+        p = parse(j) if isinstance(j, dict) else None
+        if not p: return web.json_response({"error": "bad platform, token or endpoint, or that platform is not set up on this relay"}, status=400)
+        pid, secret = store.add(*p)
+        return web.json_response({"push_id": pid, "secret": secret}, status=201)
+
+    @routes.put("/v1/devices/{pid}")
+    async def update(request):
+        row = store.get(request.match_info["pid"])
+        if not row or not secret_ok(row, bearer(request)): return web.json_response({"error": "unknown device"}, status=404)
+        try: j = await request.json()
+        except Exception: return web.json_response({"error": "bad request"}, status=400)
+        p = parse(j) if isinstance(j, dict) else None
+        if not p: return web.json_response({"error": "bad platform, token or endpoint"}, status=400)
+        store.update(row[0], *p); return web.json_response({"ok": True})
+
+    @routes.delete("/v1/devices/{pid}")
+    async def delete(request):
+        row = store.get(request.match_info["pid"])
+        if not row or not secret_ok(row, bearer(request)): return web.json_response({"error": "unknown device"}, status=404)
+        store.remove(row[0]); return web.json_response({"ok": True})
+
+    @routes.post("/v1/wake/{pid}")
+    async def wake(request):
+        pid = request.match_info["pid"]; row = store.get(pid)
+        if not row or not secret_ok(row, bearer(request)): return web.json_response({"error": "unknown device"}, status=404)       # one answer for a wrong id and a wrong secret
+        if not wake_limit.ok(pid): return web.json_response({"error": "too many wake-ups"}, status=429)
+        call_id = str(uuid.uuid4()); _, _, platform, token, sandbox = row
+        try: await senders[platform].send(token, bool(sandbox), call_id)
+        except Gone: store.remove(pid); event("token-gone"); return web.json_response({"error": "device is gone"}, status=410)
+        except Failed: event("push-failed"); return web.json_response({"error": "the push service did not take it"}, status=502)
+        store.touch(pid); return web.json_response({"call_id": call_id}, status=202)
+
+    app = web.Application(); app.add_routes(routes); return app
+
+async def purge_loop(store):
+    while True:
+        n = store.purge()
+        if n: event("purged")
+        await asyncio.sleep(86400)
+
+def senders_from_env():
+    return {
+        "apns": Apns(env("L1NE_APNS_KEY_FILE"), env("L1NE_APNS_KEY_ID"), env("L1NE_APNS_TEAM_ID"), env("L1NE_APNS_BUNDLE_ID", "com.livenet.l1ne")),
+        "fcm": Fcm(env("L1NE_FCM_SERVICE_ACCOUNT")),
+        "unifiedpush": UnifiedPush(env("L1NE_ALLOW_PRIVATE_ENDPOINTS") == "1"),
+    }
+
+async def serve(host, port, db):
+    store = Store(db)
+    app = make_app(store, senders_from_env(), allow_private=env("L1NE_ALLOW_PRIVATE_ENDPOINTS") == "1")
+    runner = web.AppRunner(app, access_log=None); await runner.setup()           # no access log: no addresses, no paths
+    await web.TCPSite(runner, host, port).start()
+    print(f"l1ne relay on {host}:{port}; platforms: {', '.join(p for p, s in senders_from_env().items() if s.enabled())}", flush=True)
+    await purge_loop(store)
+
+if __name__ == "__main__":
+    asyncio.run(serve(env("L1NE_HOST", "0.0.0.0"), int(env("L1NE_PORT", "8080")), env("L1NE_DB", "relay.db")))

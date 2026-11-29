@@ -1,0 +1,23 @@
+name: Push relay
+
+on:
+  push:
+    branches: [main]
+    paths: ['relay/**', 'tests/relay/**', '.github/workflows/relay.yml']
+  pull_request:
+    paths: ['relay/**', 'tests/relay/**', '.github/workflows/relay.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - run: tests/relay/run.sh
+      - name: The image builds
+        run: docker build -t l1ne-relay relay
