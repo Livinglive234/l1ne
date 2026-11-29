@@ -179,11 +179,12 @@ private fun MainTabs() {
         targetState = PageState(stack.lastOrNull(), stack.size), modifier = Modifier.fillMaxSize(), label = "page",
         transitionSpec = {
             val slide = tween<IntOffset>(320, easing = FastOutSlowInEasing)
+            // no size transform: the layer is always the whole screen, but a closed page (nothing) measures as empty, and the default size animation made the leaving page shrink toward the bottom right corner
             when {
                 targetState.depth > initialState.depth -> (slideInHorizontally(slide) { it } togetherWith ExitTransition.None).apply { targetContentZIndex = 1f }        // the new page on top
                 targetState.depth < initialState.depth -> (EnterTransition.None togetherWith slideOutHorizontally(slide) { it }).apply { targetContentZIndex = -1f }     // the old page stays on top while it leaves
                 else -> EnterTransition.None togetherWith ExitTransition.None                                                                                              // one page replaced by another: no movement
-            }
+            }.using(null)
         },
     ) { page ->
         page.dest?.let { d ->
