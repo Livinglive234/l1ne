@@ -67,7 +67,7 @@ jobs:
           path: |
             vendor/PJSIP.xcframework
             vendor/openssl
-          key: ios-native-v2-${{ runner.arch }}-${{ hashFiles('scripts/lib.sh', 'scripts/build-openssl.sh', 'scripts/build-pjsip.sh', 'scripts/build-opus.sh', 'scripts/fetch-deps.sh', 'scripts/patches/**') }}
+          key: ios-native-v2-${{ runner.arch }}-${{ hashFiles('scripts/lib.sh', 'scripts/build-openssl.sh', 'scripts/build-pjsip.sh', 'scripts/pj-config-common.h', 'scripts/build-opus.sh', 'scripts/fetch-deps.sh', 'scripts/patches/**') }}
 
       - name: Build the native libraries (OpenSSL + PJSIP)
         if: steps.native.outputs.cache-hit != 'true'

@@ -4,6 +4,7 @@
 
 int l1ne_call_live(int call) { return call >= 0 && call < (int)pjsua_call_get_max_count() && pjsua_call_is_active(call); }
 
+#ifdef L1NE_TEST_SUPPORT
 void l1ne_call_codec_name(int call, char *out, size_t cap) {
     if (!out || cap == 0) return;
     out[0] = 0;
@@ -12,6 +13,7 @@ void l1ne_call_codec_name(int call, char *out, size_t cap) {
     size_t n = (size_t)si.info.aud.fmt.encoding_name.slen; if (n >= cap) n = cap - 1;
     memcpy(out, si.info.aud.fmt.encoding_name.ptr, n); out[n] = 0;
 }
+#endif
 
 void l1ne_waiting_beep(void) {
     static pj_pool_t *pool; static pjmedia_port *tone; static pjsua_conf_port_id slot = PJSUA_INVALID_ID;

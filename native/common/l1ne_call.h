@@ -12,8 +12,10 @@ extern "C" {
  * so everything that takes a call id from the app asks this first and does nothing for an id that is not live. */
 int l1ne_call_live(int call);
 
-/* The codec a live call is using ("opus", "PCMU"…) copied into `out`; an empty string when there is none (tests and diagnostics). */
+#ifdef L1NE_TEST_SUPPORT   /* debug builds only (the tests use it) */
+/* The codec a live call is using ("opus", "PCMU"…) copied into `out`; an empty string when there is none. */
 void l1ne_call_codec_name(int call, char *out, size_t cap);
+#endif
 
 /* The call-waiting beep (440 Hz, 300 ms) through the phone's speaker or earpiece, for someone calling while you are on a call. The apps repeat it every ten seconds while the call waits. */
 void l1ne_waiting_beep(void);

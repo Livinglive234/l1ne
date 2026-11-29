@@ -96,6 +96,9 @@ struct zt {
     void *s_user; void *s_ref; void (*s_rtp_cb)(void *, void *, pj_ssize_t); void (*s_rtp_cb2)(pjmedia_tp_cb_param *); void (*s_rtcp_cb)(void *, void *, pj_ssize_t);
     pj_lock_t *lock; pj_timer_entry timer; pj_bool_t destroyed;
     zrtp_t *z; int call_id, mandatory, started, ssrc_known; unsigned seq;
+    /* what protects what: `lock` the engine and the flags; `tx_lock` the sending keys (tx, have_tx) and `rx_lock` the receiving keys (rx, have_rx), so the encoder thread and the network thread
+     * do not wait for each other's crypto. Order: lock, then tx_lock or rx_lock; the crypto itself runs with only its own lock held. */
+    pj_lock_t *tx_lock, *rx_lock;
     l1srtp_t tx, rx; int have_tx, have_rx;
     l1ne_zrtp_info info; int notify; int clear_state;
     outpkt q[MAXQ]; int qn;
@@ -115,13 +118,26 @@ static pj_timer_heap_t *theap(void) { return pjsip_endpt_get_timer_heap(pjsua_ge
 
 /* engine callbacks: all run with t->lock held, so they only record what to do afterwards */
 static void cb_send(void *u, const uint8_t *p, size_t n) { struct zt *t = u; if (t->qn < MAXQ && n <= ZRTP_MAX_PACKET) { memcpy(t->q[t->qn].d, p, n); t->q[t->qn].n = n; t->qn++; } }
-static void cb_keys_rx(void *u, const zrtp_keys *k) { struct zt *t = u; if (t->have_rx) l1srtp_free(&t->rx); l1srtp_init_ex(&t->rx, k->rx.key, k->key_len, k->rx.salt, k->salt_len, k->tag_len, k->aead); t->have_rx = 1; }
-static void cb_secure(void *u, const zrtp_keys *k) { struct zt *t = u; if (t->have_tx) l1srtp_free(&t->tx); l1srtp_init_ex(&t->tx, k->tx.key, k->key_len, k->tx.salt, k->salt_len, k->tag_len, k->aead); t->have_tx = 1; t->info.state = 1; t->notify = 1; }
+static void cb_keys_rx(void *u, const zrtp_keys *k) {
+    struct zt *t = u; pj_lock_acquire(t->rx_lock);
+    if (t->have_rx) l1srtp_free(&t->rx);
+    l1srtp_init_ex(&t->rx, k->rx.key, k->key_len, k->rx.salt, k->salt_len, k->tag_len, k->aead); t->have_rx = 1;
+    pj_lock_release(t->rx_lock);
+}
+static void cb_secure(void *u, const zrtp_keys *k) {
+    struct zt *t = u; pj_lock_acquire(t->tx_lock);
+    if (t->have_tx) l1srtp_free(&t->tx);
+    l1srtp_init_ex(&t->tx, k->tx.key, k->key_len, k->tx.salt, k->salt_len, k->tag_len, k->aead); t->have_tx = 1;
+    pj_lock_release(t->tx_lock);
+    t->info.state = 1; t->notify = 1;
+}
 static void cb_sas(void *u, const char *sas, int known, int mismatch, int verified) {
     struct zt *t = u; snprintf(t->info.sas, sizeof t->info.sas, "%s", sas); t->info.known_before = known; t->info.cache_mismatch = mismatch; t->info.verified = verified;
 }
 static void cb_cleared(void *u, int by_us) {            /* the keys are wiped; media stays stopped until the app continues, unless we asked for it */
-    struct zt *t = u; if (t->have_tx) l1srtp_free(&t->tx); if (t->have_rx) l1srtp_free(&t->rx); t->have_tx = t->have_rx = 0;
+    struct zt *t = u;
+    pj_lock_acquire(t->tx_lock); if (t->have_tx) l1srtp_free(&t->tx); t->have_tx = 0; pj_lock_release(t->tx_lock);
+    pj_lock_acquire(t->rx_lock); if (t->have_rx) l1srtp_free(&t->rx); t->have_rx = 0; pj_lock_release(t->rx_lock);
     t->info.state = 3; t->clear_state = by_us ? 2 : 1; t->info.clear_state = t->clear_state; t->info.cleared_by_us = by_us; t->notify = 1;
 }
 static void cb_failed(void *u, zrtp_failure why, int code) { struct zt *t = u; (void)code; t->info.state = 2; t->info.failure = (int)why; t->notify = 1; }
@@ -160,26 +176,27 @@ static void zt_rtp_cb2(pjmedia_tp_cb_param *param) {
         pj_lock_acquire(t->lock); zrtp_recv(t->z, pkt, n); pj_lock_release(t->lock); flush(t); return;
     }
     pjmedia_tp_cb_param p2 = *param; p2.user_data = t->s_user;
-    pj_lock_acquire(t->lock);
-    if (t->clear_state == 1) { pj_lock_release(t->lock); return; }
+    pj_lock_acquire(t->lock); int pending = t->clear_state == 1, mandatory = t->mandatory; pj_lock_release(t->lock);
+    if (pending) return;                                    /* the other side switched to unencrypted and the person has not decided yet */
+    pj_lock_acquire(t->rx_lock);
     if (t->have_rx) {                                       /* keys agreed: only packets that authenticate go on; anything in the clear is dropped */
-        size_t len = n;
-        if (l1srtp_unprotect(&t->rx, pkt, &len) != 0) { pj_lock_release(t->lock); return; }
-        int was_secure = zrtp_is_secure(t->z); zrtp_srtp_seen(t->z); p2.size = (pj_ssize_t)len;
-        pj_lock_release(t->lock); if (!was_secure) flush(t);          /* the first media from the other side completes the exchange for us */
-    } else if (t->mandatory) { pj_lock_release(t->lock); return; }          /* ZRTP required: nothing is played before the keys are there */
-    else pj_lock_release(t->lock);
+        size_t len = n; int rc = l1srtp_unprotect(&t->rx, pkt, &len); pj_lock_release(t->rx_lock);
+        if (rc != 0) return;
+        pj_lock_acquire(t->lock); int was_secure = zrtp_is_secure(t->z); zrtp_srtp_seen(t->z); pj_lock_release(t->lock);
+        p2.size = (pj_ssize_t)len;
+        if (!was_secure) flush(t);                          /* the first media from the other side completes the exchange for us */
+    } else { pj_lock_release(t->rx_lock); if (mandatory) return; }          /* ZRTP required: nothing is played before the keys are there */
     if (t->s_rtp_cb2) { t->s_rtp_cb2(&p2); param->rem_switch = p2.rem_switch; } else if (t->s_rtp_cb) t->s_rtp_cb(t->s_user, p2.pkt, p2.size);
 }
 
 static void zt_rtcp_cb(void *user_data, void *pkt, pj_ssize_t size) {
     struct zt *t = user_data; if (!t || t->destroyed || !t->s_rtcp_cb) return;
     size_t len = size > 0 ? (size_t)size : 0;
-    pj_lock_acquire(t->lock);
-    if (t->clear_state == 1) { pj_lock_release(t->lock); return; }
-    if (t->have_rx) { if (l1srtp_unprotect_rtcp(&t->rx, pkt, &len) != 0) { pj_lock_release(t->lock); return; } }
-    else if (t->mandatory) { pj_lock_release(t->lock); return; }
-    pj_lock_release(t->lock);
+    pj_lock_acquire(t->lock); int pending = t->clear_state == 1, mandatory = t->mandatory; pj_lock_release(t->lock);
+    if (pending) return;
+    pj_lock_acquire(t->rx_lock);
+    if (t->have_rx) { int rc = l1srtp_unprotect_rtcp(&t->rx, pkt, &len); pj_lock_release(t->rx_lock); if (rc != 0) return; }
+    else { pj_lock_release(t->rx_lock); if (mandatory) return; }
     t->s_rtcp_cb(t->s_user, pkt, (pj_ssize_t)len);
 }
 
@@ -204,30 +221,34 @@ static pj_status_t zt_send_rtp(pjmedia_transport *tp, const void *pkt, pj_size_t
     if (size < 12 || size + L1SRTP_MAX_OVERHEAD > sizeof buf) return PJ_ETOOBIG;
     pj_lock_acquire(t->lock);
     if (!t->ssrc_known) { const uint8_t *p = pkt; zrtp_set_ssrc(t->z, (uint32_t)p[8] << 24 | p[9] << 16 | p[10] << 8 | p[11]); t->ssrc_known = 1; }
+    int drop = t->mandatory || t->clear_state == 1; pj_lock_release(t->lock);
+    pj_lock_acquire(t->tx_lock);
     if (t->have_tx) {
         size_t len = size; memcpy(buf, pkt, size);
-        int rc = l1srtp_protect(&t->tx, buf, &len, sizeof buf); pj_lock_release(t->lock);
+        int rc = l1srtp_protect(&t->tx, buf, &len, sizeof buf); pj_lock_release(t->tx_lock);
         return rc == 0 ? pjmedia_transport_send_rtp(t->slave, buf, len) : PJ_EINVAL;
     }
-    int drop = t->mandatory || t->clear_state == 1; pj_lock_release(t->lock);
+    pj_lock_release(t->tx_lock);
     return drop ? PJ_SUCCESS : pjmedia_transport_send_rtp(t->slave, pkt, size);       /* required: nothing leaves in the clear */
 }
 
 static pj_status_t zt_send_rtcp(pjmedia_transport *tp, const void *pkt, pj_size_t size) {
     struct zt *t = (struct zt *)tp; uint8_t buf[1600];
     if (size < 8 || size + L1SRTP_MAX_OVERHEAD > sizeof buf) return PJ_ETOOBIG;
-    pj_lock_acquire(t->lock);
-    if (t->have_tx) { size_t len = size; memcpy(buf, pkt, size); int rc = l1srtp_protect_rtcp(&t->tx, buf, &len, sizeof buf); pj_lock_release(t->lock); return rc == 0 ? pjmedia_transport_send_rtcp(t->slave, buf, len) : PJ_EINVAL; }
-    int drop = t->mandatory || t->clear_state == 1; pj_lock_release(t->lock);
+    pj_lock_acquire(t->lock); int drop = t->mandatory || t->clear_state == 1; pj_lock_release(t->lock);
+    pj_lock_acquire(t->tx_lock);
+    if (t->have_tx) { size_t len = size; memcpy(buf, pkt, size); int rc = l1srtp_protect_rtcp(&t->tx, buf, &len, sizeof buf); pj_lock_release(t->tx_lock); return rc == 0 ? pjmedia_transport_send_rtcp(t->slave, buf, len) : PJ_EINVAL; }
+    pj_lock_release(t->tx_lock);
     return drop ? PJ_SUCCESS : pjmedia_transport_send_rtcp(t->slave, pkt, size);
 }
 
 static pj_status_t zt_send_rtcp2(pjmedia_transport *tp, const pj_sockaddr_t *addr, unsigned addr_len, const void *pkt, pj_size_t size) {
     struct zt *t = (struct zt *)tp; uint8_t buf[1600];
     if (size < 8 || size + L1SRTP_MAX_OVERHEAD > sizeof buf) return PJ_ETOOBIG;
-    pj_lock_acquire(t->lock);
-    if (t->have_tx) { size_t len = size; memcpy(buf, pkt, size); int rc = l1srtp_protect_rtcp(&t->tx, buf, &len, sizeof buf); pj_lock_release(t->lock); return rc == 0 ? pjmedia_transport_send_rtcp2(t->slave, addr, addr_len, buf, len) : PJ_EINVAL; }
-    int drop = t->mandatory || t->clear_state == 1; pj_lock_release(t->lock);
+    pj_lock_acquire(t->lock); int drop = t->mandatory || t->clear_state == 1; pj_lock_release(t->lock);
+    pj_lock_acquire(t->tx_lock);
+    if (t->have_tx) { size_t len = size; memcpy(buf, pkt, size); int rc = l1srtp_protect_rtcp(&t->tx, buf, &len, sizeof buf); pj_lock_release(t->tx_lock); return rc == 0 ? pjmedia_transport_send_rtcp2(t->slave, addr, addr_len, buf, len) : PJ_EINVAL; }
+    pj_lock_release(t->tx_lock);
     return drop ? PJ_SUCCESS : pjmedia_transport_send_rtcp2(t->slave, addr, addr_len, pkt, size);
 }
 
@@ -258,7 +279,7 @@ static pj_status_t zt_simulate_lost(pjmedia_transport *tp, pjmedia_dir dir, unsi
 static void zt_on_destroy(void *arg) {
     struct zt *t = arg;
     zrtp_free(t->z); if (t->have_tx) l1srtp_free(&t->tx); if (t->have_rx) l1srtp_free(&t->rx);
-    pj_lock_destroy(t->lock); pj_pool_release(t->pool);
+    pj_lock_destroy(t->tx_lock); pj_lock_destroy(t->rx_lock); pj_lock_destroy(t->lock); pj_pool_release(t->pool);
 }
 
 static pj_status_t zt_destroy(pjmedia_transport *tp) {
@@ -286,7 +307,7 @@ pjmedia_transport *l1ne_zrtp_on_create_media_transport(pjsua_call_id call_id, un
     t->pool = pool; t->slave = base; t->del_base = (flags & PJSUA_MED_TP_CLOSE_MEMBER) != 0; t->call_id = call_id; t->mandatory = mode == 2;
     pj_ansi_strxcpy(t->base.name, pool->obj_name, sizeof t->base.name);
     t->base.type = (pjmedia_transport_type)(PJMEDIA_TRANSPORT_TYPE_USER + 2); t->base.op = &zt_op;
-    pj_lock_create_recursive_mutex(pool, "zrtp", &t->lock);
+    pj_lock_create_recursive_mutex(pool, "zrtp", &t->lock); pj_lock_create_recursive_mutex(pool, "zrtp-tx", &t->tx_lock); pj_lock_create_recursive_mutex(pool, "zrtp-rx", &t->rx_lock);
     pj_timer_entry_init(&t->timer, 0, t, &on_timer);
     zrtp_callbacks cb = { .user = t, .send = cb_send, .keys_rx = cb_keys_rx, .secure = cb_secure, .sas = cb_sas, .failed = cb_failed, .cleared = cb_cleared, .cache_load = cache_load_cb, .cache_store = cache_store_cb };
     uint8_t rnd[4]; RAND_bytes(rnd, 4);

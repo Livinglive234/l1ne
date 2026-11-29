@@ -71,6 +71,10 @@ targets:
         OTHER_LDFLAGS: [-lc++, -lresolv, -framework, Network, -framework, Security, -framework, AudioToolbox,
                         -framework, CoreAudio, -framework, AVFoundation, -framework, CFNetwork,
                         -framework, CoreMedia, -framework, CoreVideo, -framework, VideoToolbox]
+      configs:
+        Debug:
+          OTHER_CFLAGS: [-DPJ_AUTOCONF=1, -DL1NE_TEST_SUPPORT=1]       # the base flags again plus the read-only checks the tests use (not in Release): a config's list replaces the base list
+          OTHER_SWIFT_FLAGS: [-Xcc, -DPJ_AUTOCONF=1, -Xcc, -DL1NE_TEST_SUPPORT=1]
 
   # Tests (run with tests/mock/run-ios-wire-tests.sh and tests/ios/run-ui-tests.sh). The scheme is declared on the app target below.
   L1neTests:
@@ -87,6 +91,9 @@ targets:
         ARCHS: arm64
         EXCLUDED_ARCHS: x86_64
         OTHER_SWIFT_FLAGS: [-Xcc, -DPJ_AUTOCONF=1]     # the app's PJSIP headers come along with `@testable import L1ne`; same define the library was built with
+      configs:
+        Debug:
+          OTHER_SWIFT_FLAGS: [-Xcc, -DPJ_AUTOCONF=1, -Xcc, -DL1NE_TEST_SUPPORT=1]     # the base flags again plus the app's read-only test checks (debug builds only)
 
   L1neUITests:
     type: bundle.ui-testing

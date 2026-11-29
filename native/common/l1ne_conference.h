@@ -17,8 +17,10 @@ void l1ne_conf_set(const int *calls, int n);
 int l1ne_conf_members(int out[L1NE_CONF_MAX]);
 /* Connects every member's audio to every other member's (and cuts nothing). Safe to call as often as media changes: members whose media is not active yet are skipped. */
 void l1ne_conf_apply(void);
-/* 1 when call `from`'s audio is connected to call `to`'s in the bridge (for tests and diagnostics). */
+#ifdef L1NE_TEST_SUPPORT   /* debug builds only (the tests use it) */
+/* 1 when call `from`'s audio is connected to call `to`'s in the bridge. */
 int l1ne_conf_is_connected(int from, int to);
+#endif
 /* A call leaves the conference but stays up ("private": talking to one member alone). Its connections to the others are cut; with one member left the conference is over.
  * Returns 1 when that ended the conference. */
 int l1ne_conf_leave(int call);

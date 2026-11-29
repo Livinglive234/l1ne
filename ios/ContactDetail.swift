@@ -31,6 +31,9 @@ struct PersonPane: View {
     }
 }
 
+/// The calls with one person, kept until the history or the address changes (the page redraws more often than that).
+private final class HistoryCache { var records: [CallRecord] = []; var address = ""; var rows: [CallRecord] = [] }
+
 struct ContactDetailView: View {
     @EnvironmentObject var engine: SIPEngine
     @EnvironmentObject var store: AccountStore
@@ -92,9 +95,19 @@ struct ContactDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    @State private var historyCache = HistoryCache()
+    private var personHistory: [CallRecord] {
+        if historyCache.address != person.address || historyCache.records != callLog.records {
+            let key = PartyKey(person.address)                          // the address is taken apart once, not once per call
+            historyCache.rows = Array(callLog.records.filter { PartyKey($0.peer).matches(key) }.prefix(60))
+            historyCache.address = person.address; historyCache.records = callLog.records
+        }
+        return historyCache.rows
+    }
+
     /// Every call with this person, newest first, each with how it went and how it was encrypted.
     @ViewBuilder private var history: some View {
-        let records = Array(callLog.records.filter { $0.isWith(person.address) }.prefix(60))
+        let records = personHistory
         if !records.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Call history").font(.footnote).foregroundStyle(Theme.muted).padding(.bottom, 6)

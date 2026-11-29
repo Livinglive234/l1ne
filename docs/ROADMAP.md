@@ -25,13 +25,8 @@ Everything that is not built yet, in rough order. Items marked *(decision)* need
 - Keep testing against real PBXes, and on real older phones (iOS 15 and 16, 32-bit Android).
 - Apply and test the server-side text-messaging configuration ([PBX-MESSAGING.md](PBX-MESSAGING.md)).
 
-**Cleanup that was looked at and left**
+**Left by design**
 - On iPhone, while the app is open and a call waits, the system's own incoming-call banner appears next to the app's banner. Hiding it would mean not telling CallKit about that call, which risks the audio session, so it is left as iOS shows it.
-- SRTP encryption and decryption of one call share a lock, which can add a little jitter.
-- The person's call-history page (iPhone) re-filters the history on every redraw.
-- The rule for "same person" (number matching) exists three times: the call log, the contact book and Recents grouping.
-- The build settings written into PJSIP's config in two scripts (`PJ_DEBUG 0` and the rest); the mute and call-id handling now live in `native/common`.
-- Test-support calls kept in the native layer on purpose: the codec name and "are these calls connected" checks.
 
 **Waiting on accounts and decisions (unchanged)**
 - An Apple Developer Program **organization** account, then a first TestFlight build.

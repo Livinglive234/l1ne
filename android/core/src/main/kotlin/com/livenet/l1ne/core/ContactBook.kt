@@ -46,8 +46,7 @@ object ContactBook {
         all.filter { it.user.lowercase() == user }.takeIf { it.size == 1 }?.let { return it[0].name }
         val digits = user.filter { it.isDigit() }
         if (digits.length >= 7) {
-            val tail = digits.takeLast(10)
-            all.filter { c -> c.user.filter { it.isDigit() }.let { it.length >= 7 && it.takeLast(10) == tail } }.takeIf { it.size == 1 }?.let { return it[0].name }
+            all.filter { c -> CallHistory.sameDigits(digits, c.user.filter { it.isDigit() }, minDigits = 7) }.takeIf { it.size == 1 }?.let { return it[0].name }
         }
         return null
     }

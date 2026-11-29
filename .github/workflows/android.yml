@@ -79,7 +79,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: vendor/android
-          key: android-native-${{ env.NDK_VERSION }}-${{ hashFiles('scripts/lib.sh', 'scripts/build-android-native.sh', 'scripts/build-opus.sh', 'scripts/fetch-deps.sh', 'scripts/patches/**') }}
+          key: android-native-${{ env.NDK_VERSION }}-${{ hashFiles('scripts/lib.sh', 'scripts/build-android-native.sh', 'scripts/pj-config-common.h', 'scripts/build-opus.sh', 'scripts/fetch-deps.sh', 'scripts/patches/**') }}
 
       - name: Build the native libraries (PJSIP + OpenSSL, 64-bit and 32-bit)
         if: steps.native.outputs.cache-hit != 'true'

@@ -46,7 +46,7 @@ done
 W="$ROOT/vendor/build/pjsip-android-$ABI"; rm -rf "$W"; mkdir -p "$W"; copy_tree "$SRC" "$W/src"
 # pjproject's OpenSL file calls opensl_to_pj_error before declaring it; current clang refuses that
 sedi 's|^#define THIS_FILE       "opensl_dev.c"|&\npj_status_t opensl_to_pj_error(SLresult code);|' "$W/src/pjmedia/src/pjmedia-audiodev/opensl_dev.c"
-cat > "$W/src/pjlib/include/pj/config_site.h" <<'EOT'
+{ cat <<'EOT'
 #define PJ_CONFIG_ANDROID 1
 #include <pj/config_site_sample.h>
 /* OpenSL ES for audio (no Java classes needed) instead of the sample's JNI backend */
@@ -54,14 +54,8 @@ cat > "$W/src/pjlib/include/pj/config_site.h" <<'EOT'
 #undef PJMEDIA_AUDIO_DEV_HAS_ANDROID_JNI
 #define PJMEDIA_AUDIO_DEV_HAS_OPENSL 1
 #define PJMEDIA_AUDIO_DEV_HAS_ANDROID_JNI 0
-/* an assertion inside PJSIP (a stale call id, say) must log, not abort the whole app: PJ_DEBUG 0 is the release behaviour */
-#define PJ_DEBUG 0
-#define PJMEDIA_HAS_VIDEO 0
-#define PJMEDIA_SRTP_HAS_DTLS 1
-#define PJ_HAS_IPV6 1
-#define PJSUA_MAX_CALLS 4
-#define PJSUA_MAX_ACC 8
 EOT
+  cat "$ROOT/scripts/pj-config-common.h"; } > "$W/src/pjlib/include/pj/config_site.h"
 ( cd "$W/src"
   APP_PLATFORM=android-$API TARGET_ABI=$ABI ./configure-android --disable-video --disable-opencore-amr --disable-silk --disable-bcg729 \
     --disable-libyuv --disable-libwebrtc --with-opus="$OUT/opus" --with-ssl="$OUT/openssl" >"$W/configure.log" 2>&1 || { tail -30 "$W/configure.log"; exit 1; }

@@ -73,9 +73,11 @@ int l1ne_call_gone(int call) {
     return l1ne_conf_leave(call);
 }
 
+#ifdef L1NE_TEST_SUPPORT
 int l1ne_conf_is_connected(int from, int to) {
     int a = slot(from), b = slot(to); if (a < 0 || b < 0) return 0;
     pjsua_conf_port_info pi; if (pjsua_conf_get_port_info(a, &pi) != PJ_SUCCESS) return 0;
     for (unsigned i = 0; i < pi.listener_cnt; i++) if (pi.listeners[i] == b) return 1;
     return 0;
 }
+#endif

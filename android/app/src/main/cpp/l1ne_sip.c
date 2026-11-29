@@ -203,7 +203,9 @@ JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nCallGone(JNIEnv *e,
 JNIEXPORT jintArray JNICALL Java_com_livenet_l1ne_sip_Native_nConfMembers(JNIEnv *env, jclass c) {
     (void)c; int m[L1NE_CONF_MAX]; int n = l1ne_conf_members(m); jintArray out = (*env)->NewIntArray(env, n); if (n > 0) (*env)->SetIntArrayRegion(env, out, 0, n, (const jint *)m); return out;
 }
+#ifdef L1NE_TEST_SUPPORT
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nConfConnected(JNIEnv *e, jclass c, jint a, jint b) { (void)e; (void)c; reg_thread(); return l1ne_conf_is_connected(a, b) ? JNI_TRUE : JNI_FALSE; }
+#endif
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nHold(JNIEnv *e, jclass c, jint call, jboolean on) {
     (void)e; (void)c; reg_thread(); if (!l1ne_call_live(call)) return JNI_FALSE; return (on ? pjsua_call_set_hold(call, NULL) : pjsua_call_reinvite(call, PJSUA_CALL_UNHOLD, NULL)) == PJ_SUCCESS;
 }
@@ -224,9 +226,11 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nSendText(JNIEnv *env, j
 JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nVersion(JNIEnv *env, jclass c) { (void)c; return (*env)->NewStringUTF(env, pj_get_version()); }
 
 /* the codec a call is using ("opus", "PCMU"…), or "" (tests and diagnostics) */
+#ifdef L1NE_TEST_SUPPORT          /* debug builds only: what the instrumented tests read */
 JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nCodecName(JNIEnv *env, jclass c, jint call) {
     (void)c; reg_thread(); char out[32]; l1ne_call_codec_name(call, out, sizeof out); return (*env)->NewStringUTF(env, out);
 }
+#endif
 /* codecs: "id|priority\n" lines */
 JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nCodecs(JNIEnv *env, jclass c) {
     (void)c; reg_thread(); pjsua_codec_info ci[32]; unsigned n = 32; static char out[2048]; out[0] = 0;

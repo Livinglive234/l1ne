@@ -35,6 +35,7 @@ android {
         }
     }
     buildTypes {
+        debug { externalNativeBuild { cmake { arguments += "-DL1NE_TEST_SUPPORT=ON" } } }
         release {
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false     // not shrunk (yet): the PJSIP bridge and Compose are untested under R8

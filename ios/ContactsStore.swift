@@ -136,8 +136,7 @@ final class ContactsStore: ObservableObject {
 
         let digits = user.filter(\.isNumber)
         if digits.count >= 7 {
-            let tail = String(digits.suffix(10))
-            let sameNumber = contacts.filter { let d = $0.user.filter(\.isNumber); return d.count >= 7 && String(d.suffix(10)) == tail }
+            let sameNumber = contacts.filter { PartyKey.sameDigits(digits, $0.user.filter(\.isNumber), minDigits: 7) }
             if sameNumber.count == 1 { return sameNumber[0].name }
         }
         return nil

@@ -6,9 +6,13 @@ object CallHistory {
         fun parts(x: String): Pair<String, String> { val t = x.trim().lowercase().removePrefix("sips:").removePrefix("sip:"); return t.substringBefore('@') to t.substringAfter('@', "") }
         val (u1, d1) = parts(a); val (u2, d2) = parts(b)
         val g1 = u1.filter { it.isDigit() }; val g2 = u2.filter { it.isDigit() }
-        val sameUser = u1 == u2 || (g1.isNotEmpty() && g1 == g2) || (g1.length >= 10 && g2.length >= 10 && g1.takeLast(10) == g2.takeLast(10))
-        return sameUser && (d1.isEmpty() || d2.isEmpty() || d1 == d2)
+        return (u1 == u2 || sameDigits(g1, g2)) && (d1.isEmpty() || d2.isEmpty() || d1 == d2)
     }
+
+    /** Whether two digit strings are the same number: equal (both at least [minDigits] long), or equal in their last ten digits when both have that many (so +1 612… finds 612…).
+     *  The one rule for numbers, used by the call history and by the contact book. */
+    fun sameDigits(a: String, b: String, minDigits: Int = 1): Boolean =
+        a.length >= minDigits && b.length >= minDigits && a.isNotEmpty() && b.isNotEmpty() && (a == b || (a.length >= 10 && b.length >= 10 && a.takeLast(10) == b.takeLast(10)))
 }
 
 /** Several calls in a row with the same person and of the same kind (outgoing, answered incoming or missed), each within an hour of the one before, are shown as one line.

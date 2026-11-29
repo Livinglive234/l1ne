@@ -32,16 +32,25 @@ extension CallRecord {
     }
 
     /// Whether this call was with the same person as `address`: the same extension or number on the same server (a missing server matches any).
-    func isWith(_ address: String) -> Bool {
-        func parts(_ x: String) -> (String, String) {
-            let t = x.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: "sips:", with: "").replacingOccurrences(of: "sip:", with: "")
-            let p = t.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-            return (p.first ?? "", p.count > 1 ? p[1] : "")
-        }
-        let (u1, d1) = parts(peer), (u2, d2) = parts(address)
-        let g1 = u1.filter(\.isNumber), g2 = u2.filter(\.isNumber)
-        let sameUser = u1 == u2 || (!g1.isEmpty && g1 == g2) || (g1.count >= 10 && g2.count >= 10 && g1.suffix(10) == g2.suffix(10))
-        return sameUser && (d1.isEmpty || d2.isEmpty || d1 == d2)
+    func isWith(_ address: String) -> Bool { PartyKey(peer).matches(PartyKey(address)) }
+}
+
+/// An address (`user@domain`, or just a number) taken apart once, so it can be compared with many calls. This is the one rule for "the same person": the same extension or number, with a
+/// server that is the same or missing. Numbers match by their digits, and by their last ten digits when both have that many (so +1 612… finds 612…); contacts use it too.
+struct PartyKey {
+    let user: String, domain: String, digits: String
+    init(_ address: String) {
+        let t = address.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: "sips:", with: "").replacingOccurrences(of: "sip:", with: "")
+        let p = t.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        user = p.first ?? ""; domain = p.count > 1 ? p[1] : ""; digits = user.filter(\.isNumber)
+    }
+    /// Whether two digit strings are the same number: equal (both at least `minDigits` long), or equal in their last ten digits when both have that many.
+    static func sameDigits(_ a: String, _ b: String, minDigits: Int = 1) -> Bool {
+        guard a.count >= minDigits, b.count >= minDigits, !a.isEmpty, !b.isEmpty else { return false }
+        return a == b || (a.count >= 10 && b.count >= 10 && a.suffix(10) == b.suffix(10))
+    }
+    func matches(_ other: PartyKey) -> Bool {
+        (user == other.user || PartyKey.sameDigits(digits, other.digits)) && (domain.isEmpty || other.domain.isEmpty || domain == other.domain)
     }
 }
 
@@ -54,10 +63,12 @@ struct CallGroup: Identifiable {
 
     /// `records` newest first. A call of another kind or with someone else in between starts a new group, like the iOS Phone app.
     static func group(_ records: [CallRecord], within seconds: TimeInterval = 3600) -> [CallGroup] {
-        var out: [[CallRecord]] = []
+        var out: [[CallRecord]] = []; var lastKey: PartyKey?
         for r in records {
-            if let last = out.last?.last, last.direction == r.direction, last.isWith(r.peer), last.date.timeIntervalSince(r.date) <= seconds { out[out.count - 1].append(r) }
+            let key = PartyKey(r.peer)                                  // each address is taken apart once
+            if let last = out.last?.last, last.direction == r.direction, lastKey?.matches(key) == true, last.date.timeIntervalSince(r.date) <= seconds { out[out.count - 1].append(r) }
             else { out.append([r]) }
+            lastKey = key
         }
         return out.map { CallGroup(records: $0) }
     }
