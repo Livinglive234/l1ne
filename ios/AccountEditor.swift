@@ -202,11 +202,13 @@ struct AccountEditor: View {
                 Toggle("Media encryption mandatory", isOn: $account.mediaMandatory).disabled(account.media == .none)
                 if account.media == .zrtp {
                     Toggle("Allow switching a call to unencrypted", isOn: $account.zrtpAllowClear).disabled(account.mediaMandatory)
+                    Toggle("Prefer the strongest algorithms", isOn: $account.zrtpStrongest)
+                    Toggle("Show the code as two words", isOn: $account.zrtpWords)
                 }
             } header: { Text("Media") } footer: {
                 Text(account.media == .srtpSDES && account.transport != .tls
                      ? "SRTP sends its keys inside the call setup, so it only works over TLS. With UDP or TCP choose DTLS-SRTP or None."
-                     : "SRTP sends its keys inside the call setup, so it needs TLS. DTLS-SRTP and ZRTP agree keys in the media path, so they also work over UDP and TCP. ZRTP needs no certificates: you compare a four-character code with the other person.")
+                     : "SRTP sends its keys inside the call setup, so it needs TLS. DTLS-SRTP and ZRTP agree keys in the media path, so they also work over UDP and TCP. ZRTP needs no certificates: you compare a four-character code with the other person (or two words, with the last switch). \"Prefer the strongest algorithms\" uses X448, SHA-512 and AES-256 when the other side has them; calls are just as private without it.")
                     .foregroundStyle(account.media == .srtpSDES && account.transport != .tls ? Theme.danger : Theme.muted)
             }
             .listRowBackground(Theme.surface)

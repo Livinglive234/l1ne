@@ -23,6 +23,10 @@ data class Account(
     val mediaMandatory: Boolean = false,
     /** ZRTP only: let the other side switch a call to unencrypted (GoClear). Off unless asked for; never with required encryption. */
     val zrtpAllowClear: Boolean = false,
+    /** ZRTP only: prefer X448, SHA-512 and AES-256 when the other side has them (X25519, SHA-256 and AES-128 otherwise). */
+    val zrtpStrongest: Boolean = false,
+    /** ZRTP only: show the verification code as two words instead of four characters, when the other side supports it. */
+    val zrtpWords: Boolean = false,
     val username: String = "",
     val authUser: String = "",
     val contactsUrl: String = "",

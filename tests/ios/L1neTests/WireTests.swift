@@ -393,6 +393,18 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(code.count, 4); XCTAssertTrue(serverLog().contains("zrtp-peer: sas \(code)"), "both sides show the same code (\(code))\n\(serverLog())")
         try waitFor("the call to be shown as ZRTP-encrypted") { engine.calls.first.map { engine.encryption[$0.id] } == .some(.zrtp) }
     }
+    // the extras of the account's ZRTP settings: the strongest algorithms (X448, SHA-512, AES-256) and the code as two words; the peer offers them too, so it is only the peer's own
+    // Commit (it may start the exchange instead) that can bring the call back to the ordinary ones. Either way both sides agree and show the same code.
+    func testZrtpWithTheStrongestAlgorithmsAndTheCodeAsWords() throws {
+        let a = try registered(account("7100", media: .zrtp) { $0.mediaMandatory = false; $0.zrtpStrongest = true; $0.zrtpWords = true }); dial(a, "1001")
+        try waitFor("ZRTP secure on our side") { engine.calls.first.flatMap { engine.zrtp[$0.id]?.state } == 1 }
+        try waitServer("zrtp-peer: algorithms")
+        let code = engine.calls.first.flatMap { engine.zrtp[$0.id]?.code } ?? ""
+        XCTAssertTrue(serverLog().contains("zrtp-peer: sas \(code)"), "both sides show the same code (\(code))\n\(serverLog())")
+        let algos = serverLog().components(separatedBy: "\n").last { $0.contains("zrtp-peer: algorithms") } ?? ""
+        XCTAssertTrue(algos.contains("X448 S512 B256") || algos.contains("X255 S256 B32"), "the strongest when we start, the ordinary ones when the peer does: \(algos)")
+        XCTAssertEqual(code.contains(":"), algos.contains("B256"), "the code is two words exactly when B256 was chosen")
+    }
     // GoClear (switching an encrypted call to unencrypted on purpose), against the same peer, which accepts it
     private func zrtpState() -> SIPEngine.ZrtpState? { engine.calls.first.flatMap { engine.zrtp[$0.id] } }
     func testZrtpWeCanSwitchTheCallToUnencryptedAndTheOtherSideIsTold() throws {

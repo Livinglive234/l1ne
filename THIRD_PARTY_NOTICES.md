@@ -25,5 +25,9 @@ its own license. License texts live with each component's source (`vendor/` afte
 - ZXing core (QR code decoding): copyright ZXing authors, **Apache-2.0**. https://github.com/zxing/zxing
 - UnboundID LDAP SDK for Java (directory lookups): available under GPL-2.0, LGPL-2.1 or the UnboundID LDAP SDK Free Use License. https://github.com/pingidentity/ldapsdk
 
+## ZRTP verification words (`native/zrtp/zrtp_pgpwords.inc`)
+- The PGP word list (Juola and Zimmermann): 256 even and 256 odd words, as RFC 6189 section 5.1.6 specifies for the code type "B256". It is a published list of words, used here as data; the copy was taken from Linphone's bzrtp (GPL-3.0) and is checked against it by the interop test.
+
 ## Test tooling (not shipped)
+- Linphone's bzrtp and bctoolbox (GPL-3.0) and libdecaf (MIT), fetched by `tests/zrtp/run-interop.sh` into a temporary folder and linked into the interop test only.
 - OpenLDAP (OpenLDAP Public License), Radicale (GPL-3.0), Python and OpenSSL command-line tools are used only by the tests and are not part of L1ne.

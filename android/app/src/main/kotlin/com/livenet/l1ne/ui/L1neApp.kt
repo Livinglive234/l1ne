@@ -10,6 +10,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,6 +84,15 @@ private fun MainTabs() {
         else stack.lastOrNull()?.takeIf { it is Dest.Person || it is Dest.Thread }?.let { stack.removeAt(stack.lastIndex); pane = it }
     }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    // Leaving a page with the keyboard up (a chat you were typing in): the keyboard goes first, then the page slides out. Otherwise the page's layout shrinks and the keyboard
+    // stays over the list while it leaves, and the slide looks like the page just drops away.
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current; val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val density = androidx.compose.ui.platform.LocalDensity.current; val scope = rememberCoroutineScope(); val ime = WindowInsets.ime
+    fun leave() {
+        if (ime.getBottom(density) == 0) { back(); return }
+        focus.clearFocus(); keyboard?.hide()
+        scope.launch { kotlinx.coroutines.withTimeoutOrNull(600) { snapshotFlow { ime.getBottom(density) }.first { it == 0 } }; back() }
+    }
     var minimized by remember { mutableStateOf(false) }
     // On the lock screen only the call itself is shown: it can't be minimized to the app behind it, and locking the phone closes the app behind it.
     val lockCtx = androidx.compose.ui.platform.LocalContext.current
@@ -163,7 +174,7 @@ private fun MainTabs() {
     }
 
     // full-screen pages on top of the tabs: a new page is pulled in from the right over the one below, and going back pushes it out to the right, like iOS
-    BackHandler(enabled = stack.isNotEmpty()) { back() }
+    BackHandler(enabled = stack.isNotEmpty()) { leave() }
     AnimatedContent(
         targetState = PageState(stack.lastOrNull(), stack.size), modifier = Modifier.fillMaxSize(), label = "page",
         transitionSpec = {
@@ -179,15 +190,15 @@ private fun MainTabs() {
             Surface(Modifier.fillMaxSize(), color = L1neColors.Bg) {
               Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
                 when (d) {
-                    is Dest.Person -> PersonScreen(d.p, ::open, ::back)
-                    is Dest.Thread -> ThreadScreen(d.accountID, d.peer, ::open, ::back)
+                    is Dest.Person -> PersonScreen(d.p, ::open, ::leave)
+                    is Dest.Thread -> ThreadScreen(d.accountID, d.peer, ::open, ::leave)
                     Dest.NewMessage -> { NewMessageDialog({ d2 -> back(); open(d2) }, ::back) }
-                    Dest.Settings -> SettingsScreen(::open, ::back)
-                    Dest.Accounts -> AccountsScreen(::open, ::back)
-                    is Dest.Account -> AccountEditorScreen(d.id, onBack = ::back)
-                    Dest.AdvancedCalls -> AdvancedCallsScreen(::back)
-                    Dest.SipLog -> SipLogScreen(::back)
-                    Dest.ContactsSync -> ContactsSyncScreen(::back)
+                    Dest.Settings -> SettingsScreen(::open, ::leave)
+                    Dest.Accounts -> AccountsScreen(::open, ::leave)
+                    is Dest.Account -> AccountEditorScreen(d.id, onBack = ::leave)
+                    Dest.AdvancedCalls -> AdvancedCallsScreen(::leave)
+                    Dest.SipLog -> SipLogScreen(::leave)
+                    Dest.ContactsSync -> ContactsSyncScreen(::leave)
                 }
               } }
             }

@@ -34,7 +34,8 @@ static void cache_store(void *u, const uint8_t zid[12], const zrtp_cache_entry *
 }
 static void keys_rx(void *u, const zrtp_keys *k) { (void)u; l1srtp_init_ex(&rx, k->rx.key, k->key_len, k->rx.salt, k->salt_len, k->tag_len, k->aead); have_rx = 1; }
 static void secure(void *u, const zrtp_keys *k) { (void)u; l1srtp_init_ex(&tx, k->tx.key, k->key_len, k->tx.salt, k->salt_len, k->tag_len, k->aead); have_tx = 1; printf("zrtp-peer: secure\n"); fflush(stdout); }
-static void sas(void *u, const char *s, int known, int mismatch, int verified) { (void)u; printf("zrtp-peer: sas %s known=%d mismatch=%d verified=%d\n", s, known, mismatch, verified); fflush(stdout); }
+static zrtp_t *zg;        /* the engine of the current call, to report what it agreed */
+static void sas(void *u, const char *s, int known, int mismatch, int verified) { (void)u; printf("zrtp-peer: sas %s known=%d mismatch=%d verified=%d\n", s, known, mismatch, verified); if (zg) printf("zrtp-peer: algorithms %s %s %.4s\n", zrtp_key_agreement(zg), zrtp_hash(zg), zrtp_sas_type(zg)); fflush(stdout); }
 static int cleared_now;
 static void cleared_cb(void *u, int by_us) { (void)u; have_tx = have_rx = 0; cleared_now = 1; printf("zrtp-peer: cleared by_us=%d\n", by_us); fflush(stdout); }
 static void failed(void *u, zrtp_failure w, int code) { (void)u; printf("zrtp-peer: failed %d code %x\n", w, code); fflush(stdout); }
@@ -95,7 +96,7 @@ int main(int argc, char **argv) {
     if (bind(sock, (struct sockaddr *)&a, sizeof a) != 0) { perror("bind"); return 1; }
     uint8_t zid[12]; srand((unsigned)getpid()); for (int i = 0; i < 12; i++) zid[i] = (uint8_t)rand();
     zrtp_callbacks cb = { .send = out, .keys_rx = keys_rx, .secure = secure, .sas = sas, .failed = failed, .cleared = cleared_cb, .cache_load = cache_load, .cache_store = cache_store };
-    zrtp_t *z = zrtp_new_ex(&cb, zid, 0x70707070u, ZRTP_ALLOW_CLEAR);
+    zrtp_t *z = zrtp_new_ex(&cb, zid, 0x70707070u, ZRTP_ALLOW_CLEAR); zg = z;
     int started = 0, seq = 0, got = 0; uint32_t ts = 0;          /* a new caller (another source port) starts a new session */
     for (;;) {
         struct pollfd p = { sock, POLLIN, 0 }; int ms = zrtp_poll(z); if (ms < 0 || ms > 20) ms = 20;
@@ -104,7 +105,7 @@ int main(int argc, char **argv) {
             ssize_t n = recvfrom(sock, buf, sizeof buf, 0, (struct sockaddr *)&from, &fl);
             if (n > 0) {
                 if (!have_remote || from.sin_port != remote.sin_port) {
-                    if (have_remote) { zrtp_free(z); z = zrtp_new_ex(&cb, zid, 0x70707070u, ZRTP_ALLOW_CLEAR); started = 0; seq = 0; got = 0; have_rx = have_tx = 0; cleared_now = 0; }
+                    if (have_remote) { zrtp_free(z); z = zrtp_new_ex(&cb, zid, 0x70707070u, ZRTP_ALLOW_CLEAR); zg = z; started = 0; seq = 0; got = 0; have_rx = have_tx = 0; cleared_now = 0; }
                     remote = from; have_remote = 1; printf("zrtp-peer: a caller is sending media (first byte %02x, %zd bytes)\n", buf[0], n); fflush(stdout);
                 }
                 if (!started) { started = 1; zrtp_start(z); }

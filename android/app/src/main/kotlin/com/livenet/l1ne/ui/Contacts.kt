@@ -79,7 +79,9 @@ fun ContactsScreen(open: (Dest) -> Unit) {
         val letters = shown.groupBy { it.name.firstOrNull()?.takeIf { c -> c.isLetter() }?.uppercase() ?: "#" }.toSortedMap()
         // starred contacts are listed first as well (and stay in their letter), unless you are searching
         val stars = if (search.isEmpty()) shown.filter { it.favorite } else emptyList()
-        if (stars.isEmpty()) letters else linkedMapOf("★ Favorites" to stars).also { it.putAll(letters) }
+        // (typed as a plain Map: left to infer, the two branches meet at java.util.SequencedMap, a Java 21 type that does not exist on Android 14 and older, and the screen crashed there)
+        val result: Map<String, List<com.livenet.l1ne.core.Contact>> = if (stars.isEmpty()) letters else LinkedHashMap<String, List<com.livenet.l1ne.core.Contact>>().also { it["★ Favorites"] = stars; it.putAll(letters) }
+        result
     }
 
     Column(Modifier.fillMaxSize()) {

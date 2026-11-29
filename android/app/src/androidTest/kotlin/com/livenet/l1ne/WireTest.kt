@@ -247,6 +247,18 @@ class WireTest {
         waitFor("incoming call") { engine.calls.value.singleOrNull()?.incoming == true }; Thread.sleep(2000)
         assertFalse(engine.calls.value.single().active, "no auto-answer header, so it rings")
     }
+    // the account's ZRTP extras: the strongest algorithms (X448, SHA-512, AES-256) and the code as two words. The peer offers them too, so only its own Commit (it may start the
+    // exchange instead) can bring the call back to the ordinary ones. Either way both sides agree and show the same code.
+    @Test fun zrtpWithTheStrongestAlgorithmsAndTheCodeAsWords() {
+        val a = registered(account("7100", media = Media.ZRTP) { it.copy(mediaMandatory = false, zrtpStrongest = true, zrtpWords = true) }); dial(a, "1001")
+        waitFor("ZRTP secure on our side") { engine.zrtp.value.values.firstOrNull()?.state == 1 }
+        waitServer("zrtp-peer: algorithms")
+        val code = engine.zrtp.value.values.first().code
+        assertTrue("zrtp-peer: sas $code" in serverLog(), "both sides show the same code ($code)\n${serverLog()}")
+        val algos = serverLog().lines().last { "zrtp-peer: algorithms" in it }
+        assertTrue("X448 S512 B256" in algos || "X255 S256 B32" in algos, "the strongest when we start, the ordinary ones when the peer does: $algos")
+        assertEquals("B256" in algos, ':' in code, "the code is two words exactly when B256 was chosen")
+    }
     @Test fun zrtpAgreesKeysAndBothSidesShowTheSameCode() {
         val a = registered(account("7100", media = Media.ZRTP)); dial(a, "1001"); waitServer("INVITE 1001")
         assertTrue("a=zrtp-hash:1.10" in serverLog(), "the offer says we speak ZRTP")

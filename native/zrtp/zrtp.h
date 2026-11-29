@@ -48,7 +48,7 @@ typedef struct {
     /* The exchange is confirmed: start protecting what we send. (Called after keys_rx, on both sides.) */
     void (*secure)(void *user, const zrtp_keys *k);
     /* The short authentication string to read out loud, and what is known about the peer. */
-    void (*sas)(void *user, const char sas[5], int peer_known_before, int cache_mismatch, int verified_before);
+    void (*sas)(void *user, const char *sas, int peer_known_before, int cache_mismatch, int verified_before);
     void (*failed)(void *user, zrtp_failure why, int code);
     /* The call went clear (a GoClear was accepted, or ours was acknowledged): the keys are gone, stop protecting media. by_us: we asked for it. */
     void (*cleared)(void *user, int by_us);
@@ -66,8 +66,12 @@ typedef struct zrtp zrtp_t;
 #define ZRTP_NO_GCM 4            /* do not offer or use AES-GCM (the "GCM" authentication type); HS80 and HS32 stay */
 #define ZRTP_NO_AES256 8         /* do not offer or use AES-256 ("AES3"); AES-128 stays */
 #define ZRTP_PREFER_AES256 16    /* choose AES-256 ("AES3") instead of AES-128 when we start the key agreement and the other side offers it. AES-128 is mandatory in ZRTP, so it always remains possible */
+#define ZRTP_CLASSIC_ONLY 32     /* offer and accept only what every ZRTP has (S256, DH3k, B32), as this engine did before the extras: for tests and for peers that choke on a longer Hello */
+#define ZRTP_PREFER_STRONGEST 64 /* when we start the key agreement: X448 and SHA-512 (and AES-256) instead of X25519 and SHA-256 when the other side offers them */
+#define ZRTP_PREFER_WORDS 128    /* show the verification code as two words (SAS type B256, the PGP word list) instead of four characters, when the other side offers it */
+#define ZRTP_SAS_MAX 32          /* room for the longest code: two words and a colon, or four characters, and the end of the string */
 #define ZRTP_ENABLE_EC 1         /* also offer the elliptic-curve key agreement (EC25), preferred when both have it. Off by default: DH3k takes only a few milliseconds even on a modest phone,
-                          * and EC25 has not been tested against another implementation (see tests/zrtp/README) */
+                          * and EC25 has not been tested against another implementation (bzrtp does not offer it). X25519 and X448 do not need this: they are always offered. */
 
 /* zid: this installation's 96-bit ZRTP id. ssrc: the SSRC of the RTP stream these packets belong to. */
 zrtp_t *zrtp_new(const zrtp_callbacks *cb, const uint8_t zid[ZRTP_ZID_LEN], uint32_t ssrc);
@@ -102,7 +106,10 @@ int zrtp_is_clear(const zrtp_t *z);
 const char *zrtp_key_agreement(const zrtp_t *z);   /* "EC25" or "DH3k", once chosen */
 int zrtp_is_secure(const zrtp_t *z);
 int zrtp_is_failed(const zrtp_t *z);
-const char *zrtp_sas(const zrtp_t *z);          /* 4 characters once known, else "" */
+const char *zrtp_sas(const zrtp_t *z);          /* once known: 4 characters (B32) or "word:word" (B256), else "" */
+int zrtp_is_initiator(const zrtp_t *z);         /* 1 when we sent the Commit that was used (once the key agreement has started) */
+const char *zrtp_hash(const zrtp_t *z);         /* "S256", "S384" or "S512", once chosen */
+const char *zrtp_sas_type(const zrtp_t *z);     /* "B32 " or "B256", once chosen */
 
 /* The ZRTP packet CRC (CRC-32C), exposed for tests. */
 uint32_t zrtp_crc32c(const uint8_t *data, size_t len);

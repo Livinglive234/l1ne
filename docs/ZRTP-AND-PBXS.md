@@ -45,3 +45,11 @@ direct-media behaviour it depends on is tested against the mock above.
 
 The mock PBX (`tests/mock/pbx.py` with `--zrtp-peer`) has the two cases: dial **1008** for an Asterisk-style bridge (ZRTP is dropped, the call falls back or ends) and **1009**
 for Asterisk with direct media (ZRTP completes after the re-INVITE). With a TURN server in front (`tests/mock/run-turn-test.sh`) the key exchange also completes through the relay.
+
+## Algorithms, and how they are checked
+L1ne's own ZRTP engine offers, best first: key agreement **X25519**, **X448** and **DH3k** (P-256 only when switched on in the engine); hash **SHA-256** (mandatory), **SHA-384**, **SHA-512**; ciphers
+AES-128 and AES-256; tags AES-GCM, HMAC-SHA1 80 and 32 bit; the verification code as four characters (**B32**) or two words (**B256**, the PGP word list). Two per-account switches in the ZRTP settings change what is chosen:
+**Prefer the strongest algorithms** (X448, SHA-512 and AES-256 when the other side has them; X25519, SHA-256 and AES-128 otherwise) and **Show the code as two words**. Whoever starts the key agreement picks from what both sides list.
+All of it is checked in two ways: in memory against itself with packets lost and altered (`tests/zrtp/run.sh`), and against Linphone's own library, bzrtp (`tests/zrtp/run-interop.sh`), which is built with its elliptic-curve support
+(libdecaf) and run in both roles with narrowed algorithm lists; keys and codes match byte for byte. The retained secrets keep working when two calls use different hashes (their ids are recomputed with the hash in use).
+Not built: P-384 (EC38) and Skein, because Linphone's library does not offer them and there is nothing to check them against, and DH2k, which is weaker than DH3k.

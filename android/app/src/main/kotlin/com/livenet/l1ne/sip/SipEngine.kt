@@ -143,7 +143,8 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
             maxOf(60, a.expires), a.mwiEnabled, settings.allowIPv6, a.stunServer, a.iceEnabled, a.turnEnabled, a.turnUser, store.turnSecret(a.id))
         if (id < 0) { setReg(a.id, "Could not add account (error ${-id})"); return }
         pjAcc[a.id] = id; accOfPJ[id] = a.id
-        Native.nZrtpOptions(id, if (a.zrtpAllowClear && a.media == Media.ZRTP && !a.mediaMandatory) 2 else 0)
+        val zrtp = a.media == Media.ZRTP
+        Native.nZrtpOptions(id, (if (a.zrtpAllowClear && zrtp && !a.mediaMandatory) 2 else 0) or (if (a.zrtpStrongest && zrtp) 4 else 0) or (if (a.zrtpWords && zrtp) 8 else 0))
         setReg(a.id, "Registering…")
     }
 

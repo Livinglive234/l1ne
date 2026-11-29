@@ -10,7 +10,7 @@ extern "C" {
 
 typedef struct {
     int state;               /* 0 negotiating, 1 secure, 2 failed (no ZRTP at the other end, or the exchange was refused), 3 switched to unencrypted on purpose */
-    char sas[5];             /* the code to read out loud; "" until known */
+    char sas[32];            /* the code to read out loud (four characters, or two words with a colon between them); "" until known */
     int cache_mismatch;      /* we had a secret from earlier calls with this peer, and they did not match: compare the code */
     int known_before;        /* we have talked to this peer before (key continuity) */
     int verified;            /* the user has confirmed the code with this peer before */
@@ -31,7 +31,7 @@ int l1ne_zrtp_init(const char *cache_path, l1ne_zrtp_listener listener, void *us
 void l1ne_zrtp_set_account_mode(int acc_id, int mode);
 
 /* Per-account ZRTP options (bits: 1 elliptic-curve key agreement, 2 accept a switch to unencrypted from the other side). Default 0. */
-void l1ne_zrtp_set_account_options(int acc_id, int opts);
+void l1ne_zrtp_set_account_options(int acc_id, int opts);   /* bit 1: also offer P-256; 2: accept GoClear; 4: prefer the strongest algorithms (X448, SHA-512, AES-256); 8: show the code as words */
 
 /* Ask to switch the call to unencrypted (returns 1 when the request went out; 0 when not allowed). The state reports it once the other side has agreed. */
 int l1ne_zrtp_call_go_clear(int call_id);

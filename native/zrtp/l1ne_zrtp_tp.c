@@ -313,6 +313,8 @@ pjmedia_transport *l1ne_zrtp_on_create_media_transport(pjsua_call_id call_id, un
     uint8_t rnd[4]; RAND_bytes(rnd, 4);
     int o = g_opts[ci.acc_id >= 0 && ci.acc_id < PJSUA_MAX_ACC ? ci.acc_id : 0], zo = 0;
     if (o & 1) zo |= ZRTP_ENABLE_EC;
+    if (o & 4) zo |= ZRTP_PREFER_STRONGEST;                                     /* X448, SHA-512 and AES-256 first */
+    if (o & 8) zo |= ZRTP_PREFER_WORDS;                                         /* the code as two words */
     if ((o & 2) && !t->mandatory) zo |= ZRTP_ALLOW_CLEAR;                        /* a required-ZRTP call never accepts going unencrypted */
     t->z = zrtp_new_ex(&cb, G.zid, (uint32_t)rnd[0] << 24 | rnd[1] << 16 | rnd[2] << 8 | rnd[3], zo);
     if (!t->z) { pj_pool_release(pool); return base; }

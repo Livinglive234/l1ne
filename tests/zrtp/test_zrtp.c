@@ -12,7 +12,7 @@ typedef struct { uint8_t zid[12]; zrtp_cache_entry e; int has; } store_t;
 
 typedef struct side {
     zrtp_t *z; struct side *peer; store_t *cache;
-    zrtp_keys rx, tx; int got_rx, got_tx; int cleared, cleared_by_us; char sas[5]; int mismatch, known, failed, fail_code;
+    zrtp_keys rx, tx; int got_rx, got_tx; int cleared, cleared_by_us; char sas[ZRTP_SAS_MAX]; int mismatch, known, failed, fail_code;
     uint8_t q[64][ZRTP_MAX_PACKET]; size_t qn[64]; int qh, qt;
 } side;
 
@@ -84,7 +84,7 @@ int main(void) {
     CHECK(a.tx.tag_len == 16 && b.tx.tag_len == 16 && a.tx.aead && a.tx.key_len == 16 && a.tx.salt_len == 12, "AES-GCM with a 128-bit key is chosen when both have it");
     CHECK(!a.known && !b.known && !a.mismatch && !b.mismatch, "a first call is not a mismatch");
     CHECK(ca.has && cb.has && !memcmp(ca.e.rs1, cb.e.rs1, 32), "both sides cached the same retained secret");
-    uint8_t first_rs1[32]; memcpy(first_rs1, ca.e.rs1, 32); char first_sas[5]; strcpy(first_sas, a.sas);
+    uint8_t first_rs1[32]; memcpy(first_rs1, ca.e.rs1, 32); char first_sas[ZRTP_SAS_MAX]; strcpy(first_sas, a.sas);
     zrtp_free(a.z); zrtp_free(b.z);
 
     /* second call: the cache matches, and the keys are not the same as before */
@@ -140,17 +140,67 @@ int main(void) {
     }
 
     /* the elliptic-curve key agreement is used when both have it; if either lacks it, DH3k */
-    ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0; make_opts = ZRTP_ENABLE_EC;
+    ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0; make_opts = ZRTP_ENABLE_EC | ZRTP_CLASSIC_ONLY;
     make(&a, &ca, 0xA1, 1); make(&b, &cb, 0xB2, 2); make_opts = 0; both_start(&a, &b); run(&a, &b, 10000);
     CHECK(zrtp_is_secure(a.z) && zrtp_is_secure(b.z) && !strcmp(zrtp_key_agreement(a.z), "EC25") && !strcmp(zrtp_key_agreement(b.z), "EC25") && !strcmp(a.sas, b.sas), "two ECDH-capable sides agree keys with EC25");
     CHECK(!memcmp(&a.tx.tx, &b.rx.rx, sizeof a.tx.tx) && !memcmp(&a.rx.rx, &b.tx.tx, sizeof a.tx.tx), "EC25: the keys match in both directions");
     zrtp_free(a.z); zrtp_free(b.z);
     for (int who = 0; who < 2; who++) {
         ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0;
-        make_opts = who == 0 ? 0 : ZRTP_ENABLE_EC; make(&a, &ca, 0xA1, 1); make_opts = who == 1 ? 0 : ZRTP_ENABLE_EC; make(&b, &cb, 0xB2, 2); make_opts = 0;
+        make_opts = ZRTP_CLASSIC_ONLY | (who == 0 ? 0 : ZRTP_ENABLE_EC); make(&a, &ca, 0xA1, 1); make_opts = ZRTP_CLASSIC_ONLY | (who == 1 ? 0 : ZRTP_ENABLE_EC); make(&b, &cb, 0xB2, 2); make_opts = 0;
         both_start(&a, &b); run(&a, &b, 10000);
         CHECK(zrtp_is_secure(a.z) && zrtp_is_secure(b.z) && !strcmp(zrtp_key_agreement(a.z), "DH3k") && !strcmp(zrtp_key_agreement(b.z), "DH3k") && !strcmp(a.sas, b.sas), "when %s lacks EC25 both fall back to DH3k", who == 0 ? "the first" : "the second");
         zrtp_free(a.z); zrtp_free(b.z);
+    }
+    /* the extras: what two engines with different options agree on. Both send a Commit at the start, so which of them starts the key agreement (and so whose preferences
+     * count) is decided by the exchange; the test reads it from the result. */
+    {
+        struct { const char *name; int oa, ob; const char *k_a, *h_a, *k_b, *h_b; int words_a, words_b; } mx[] = {
+            /* name                      A options                                B options                   kex/hash if A starts      kex/hash if B starts   words if A starts / B starts */
+            { "both default",            0,                                       0,                          "X255", "S256", "X255", "S256", 0, 0 },
+            { "one classic",             0,                                       ZRTP_CLASSIC_ONLY,          "DH3k", "S256", "DH3k", "S256", 0, 0 },
+            { "the other classic",       ZRTP_CLASSIC_ONLY,                       0,                          "DH3k", "S256", "DH3k", "S256", 0, 0 },
+            { "both strongest",          ZRTP_PREFER_STRONGEST,                   ZRTP_PREFER_STRONGEST,      "X448", "S512", "X448", "S512", 0, 0 },
+            { "A strongest, B default",  ZRTP_PREFER_STRONGEST,                   0,                          "X448", "S512", "X255", "S256", 0, 0 },
+            { "A strongest, B classic",  ZRTP_PREFER_STRONGEST,                   ZRTP_CLASSIC_ONLY,          "DH3k", "S256", "DH3k", "S256", 0, 0 },
+            { "both want words",         ZRTP_PREFER_WORDS,                       ZRTP_PREFER_WORDS,          "X255", "S256", "X255", "S256", 1, 1 },
+            { "A wants words, B not",    ZRTP_PREFER_WORDS,                       0,                          "X255", "S256", "X255", "S256", 1, 0 },
+            { "words against classic",   ZRTP_PREFER_WORDS,                       ZRTP_CLASSIC_ONLY,          "DH3k", "S256", "DH3k", "S256", 0, 0 },
+            { "strongest and words",     ZRTP_PREFER_STRONGEST | ZRTP_PREFER_WORDS, ZRTP_PREFER_STRONGEST | ZRTP_PREFER_WORDS, "X448", "S512", "X448", "S512", 1, 1 },
+            { "EC25 and strongest",      ZRTP_ENABLE_EC | ZRTP_PREFER_STRONGEST,  ZRTP_ENABLE_EC,             "X448", "S512", "X255", "S256", 0, 0 },
+        };
+        for (unsigned k = 0; k < sizeof mx / sizeof *mx; k++) {
+            ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0;
+            make_opts = mx[k].oa; make(&a, &ca, 0xA1, 1); make_opts = mx[k].ob; make(&b, &cb, 0xB2, 2); make_opts = 0; both_start(&a, &b); run(&a, &b, 10000);
+            int a_starts = zrtp_is_initiator(a.z);
+            const char *ek = a_starts ? mx[k].k_a : mx[k].k_b, *eh = a_starts ? mx[k].h_a : mx[k].h_b; int ew = a_starts ? mx[k].words_a : mx[k].words_b;
+            int agree = zrtp_is_secure(a.z) && zrtp_is_secure(b.z) && !memcmp(&a.tx.tx, &b.rx.rx, sizeof a.tx.tx) && !memcmp(&a.rx.rx, &b.tx.tx, sizeof a.tx.tx) && !strcmp(a.sas, b.sas);
+            CHECK(agree && !strcmp(zrtp_key_agreement(a.z), ek) && !strcmp(zrtp_key_agreement(b.z), ek) && !strcmp(zrtp_hash(a.z), eh) && !strcmp(zrtp_hash(b.z), eh)
+                  && (strchr(a.sas, ':') != NULL) == ew && (ew ? strlen(a.sas) > 5 : strlen(a.sas) == 4),
+                  "%-24s (%s starts): %s, %s, code %s -> both agree on %s, %s%s", mx[k].name, a_starts ? "A" : "B", zrtp_key_agreement(a.z), zrtp_hash(a.z), a.sas, ek, eh, ew ? " and words" : "");
+            zrtp_free(a.z); zrtp_free(b.z);
+        }
+        /* with the strongest options the cipher is AES-256 too, and a retained secret from SHA-512 calls is recognized in the next call (its ids are MACs with the negotiated hash) */
+        ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0;
+        make_opts = ZRTP_PREFER_STRONGEST; make(&a, &ca, 0xA1, 1); make(&b, &cb, 0xB2, 2); make_opts = 0; both_start(&a, &b); run(&a, &b, 10000);
+        CHECK(zrtp_is_secure(a.z) && a.tx.key_len == 32 && b.tx.key_len == 32 && a.tx.aead, "the strongest options also choose AES-256 with GCM");
+        zrtp_free(a.z); zrtp_free(b.z);
+        clock_ms += 100000; sent_count = 0;
+        make_opts = ZRTP_PREFER_STRONGEST; make(&a, &ca, 0xA1, 3); make(&b, &cb, 0xB2, 4); make_opts = 0; both_start(&a, &b); run(&a, &b, 10000);
+        CHECK(zrtp_is_secure(a.z) && zrtp_is_secure(b.z) && a.known && b.known && !a.mismatch && !b.mismatch, "a second call with SHA-512 recognizes the retained secret of the first");
+        zrtp_free(a.z); zrtp_free(b.z);
+        clock_ms += 100000; sent_count = 0;
+        make(&a, &ca, 0xA1, 5); make(&b, &cb, 0xB2, 6); both_start(&a, &b); run(&a, &b, 10000);
+        CHECK(zrtp_is_secure(a.z) && zrtp_is_secure(b.z) && a.known && b.known && !a.mismatch && !b.mismatch && !strcmp(zrtp_hash(a.z), "S256"), "a call that now uses SHA-256 still recognizes it (the ids are recomputed with the hash in use)");
+        zrtp_free(a.z); zrtp_free(b.z);
+        /* the longest code fits its buffer: every word pair of the PGP lists is shorter than ZRTP_SAS_MAX (checked by the engine's snprintf; here a words call is made many times) */
+        for (int i = 0; i < 40; i++) {
+            ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0;
+            make_opts = ZRTP_PREFER_WORDS; make(&a, &ca, 0xA1, 10 + i); make(&b, &cb, 0xB2, 60 + i); make_opts = 0; both_start(&a, &b); run(&a, &b, 10000);
+            if (!(zrtp_is_secure(a.z) && !strcmp(a.sas, b.sas) && strchr(a.sas, ':') && strlen(a.sas) < ZRTP_SAS_MAX)) { CHECK(0, "words code %s", a.sas); }
+            zrtp_free(a.z); zrtp_free(b.z);
+        }
+        CHECK(1, "forty calls with the code as words all agree and fit");
     }
     /* GoClear: only when the other side said it accepts it; they confirm with a ClearACK, both wipe their keys */
     for (int mode = 0; mode < 3; mode++) {
@@ -175,11 +225,12 @@ int main(void) {
     }
     /* a man in the middle who changes every copy of one message type: the exchange must never complete with different keys on the two sides */
     static const char *types[] = { "Hello   ", "Commit  ", "DHPart1 ", "DHPart2 ", "Confirm1", "Confirm2" };
-    for (unsigned k = 0; k < 2 * (sizeof types / sizeof *types); k++) {
-        ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0; tamper_type = types[k % (sizeof types / sizeof *types)]; make_opts = k >= sizeof types / sizeof *types ? 0 : ZRTP_ENABLE_EC;
+    const unsigned NT = sizeof types / sizeof *types;
+    for (unsigned k = 0; k < 3 * NT; k++) {
+        ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0; tamper_type = types[k % NT]; make_opts = k < NT ? ZRTP_ENABLE_EC | ZRTP_CLASSIC_ONLY : k < 2 * NT ? ZRTP_CLASSIC_ONLY : ZRTP_PREFER_STRONGEST | ZRTP_PREFER_WORDS;
         make(&a, &ca, 0xA1, 1); make(&b, &cb, 0xB2, 2); make_opts = 0; both_start(&a, &b); run(&a, &b, 15000);
         int both = zrtp_is_secure(a.z) && zrtp_is_secure(b.z), same = both && !memcmp(&a.tx.tx, &b.rx.rx, sizeof a.tx.tx);
-        CHECK(!both, "altering every %s is detected%s: the exchange does not complete (a.failed=%d b.failed=%d)", types[k % (sizeof types / sizeof *types)], k >= sizeof types / sizeof *types ? " (DH3k)" : " (EC25)", a.failed, b.failed);
+        CHECK(!both, "altering every %s is detected%s: the exchange does not complete (a.failed=%d b.failed=%d)", types[k % NT], k < NT ? " (EC25)" : k < 2 * NT ? " (DH3k)" : " (X448, SHA-512, words)", a.failed, b.failed);
         (void)same;
         zrtp_free(a.z); zrtp_free(b.z);
     }

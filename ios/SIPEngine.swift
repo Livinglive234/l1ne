@@ -156,7 +156,7 @@ final class SIPEngine: ObservableObject {
         var cacheURL = support.appendingPathComponent("zrtp.cache")
         l1ne_zrtp_init(cacheURL.path, { _, call, info in                       // the secrets kept from earlier calls: never backed up
             guard let i = info?.pointee else { return }
-            let code = withUnsafePointer(to: i.sas) { $0.withMemoryRebound(to: CChar.self, capacity: 5) { String(cString: $0) } }
+            let code = withUnsafePointer(to: i.sas) { $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: i.sas)) { String(cString: $0) } }
             let z = ZrtpState(state: Int(i.state), code: code, cacheMismatch: i.cache_mismatch != 0, knownBefore: i.known_before != 0, verified: i.verified != 0, canGoClear: i.can_go_clear != 0, clearState: Int(i.clear_state), clearedByUs: i.cleared_by_us != 0)
             Task { @MainActor in SIPEngine.shared.zrtpChanged(call: Int32(call), z) }
         }, nil)
@@ -353,7 +353,8 @@ final class SIPEngine: ObservableObject {
         pjAccounts[account.id] = accID
         accountForPJ[accID] = account.id
         l1ne_zrtp_set_account_mode(accID, account.media == .zrtp ? (account.mediaMandatory ? 2 : 1) : 0)
-        l1ne_zrtp_set_account_options(accID, account.zrtpAllowClear && account.media == .zrtp && !account.mediaMandatory ? 2 : 0)
+        let zrtp = account.media == .zrtp
+        l1ne_zrtp_set_account_options(accID, Int32((account.zrtpAllowClear && zrtp && !account.mediaMandatory ? 2 : 0) | (account.zrtpStrongest && zrtp ? 4 : 0) | (account.zrtpWords && zrtp ? 8 : 0)))
         registration[account.id] = "Registering…"
     }
 
