@@ -44,6 +44,8 @@ struct ContactDetailView: View {
     @State private var added = false
 
     private var saved: Bool { contacts.contacts.contains { $0.address.lowercased() == person.address.lowercased() } }
+    private var watching: Bool { contacts.contacts.contains { $0.watch == true && $0.address.lowercased() == person.address.lowercased() } }
+    private var status: Presence? { watching ? engine.presence[person.address.lowercased()].flatMap { $0 == .unknown ? nil : $0 } : nil }
     private var favorite: Bool { contacts.contacts.contains { $0.favorite == true && $0.address.lowercased() == person.address.lowercased() } }
     private var account: Account? { store.dialAccount(person.accountID) }
     private var initials: String {
@@ -59,6 +61,7 @@ struct ContactDetailView: View {
                 else { Text(initials).font(.system(size: 44, weight: .semibold)).foregroundStyle(Theme.brand) }
             }.frame(width: 120, height: 120).padding(.top, 24)
             Text(person.name).font(.title.weight(.semibold)).foregroundStyle(Theme.text)
+            if let st = status { HStack(spacing: 8) { PresenceDot(state: st); Text(st.label).foregroundStyle(Theme.muted) } }
 
             HStack(spacing: 28) {
                 action("phone.fill", "call") { if let a = account { engine.call(person.address, from: a.id) } }
@@ -76,6 +79,10 @@ struct ContactDetailView: View {
                 Text("SIP address").font(.footnote).foregroundStyle(Theme.muted)
                 Text(person.address).foregroundStyle(Theme.text).textSelection(.enabled)
                 if let a = account, store.accounts.count > 1 { Text("via \(a.titleWithUser)").font(.footnote).foregroundStyle(Theme.muted) }
+                if person.address.contains("@") {
+                    Toggle("Show their status", isOn: Binding(get: { watching }, set: { contacts.setWatch(address: person.address, name: person.name, account: person.accountID, $0) })).padding(.top, 8)
+                    Text("Whether they are free or on a call, as your PBX reports it. Needs your PBX to share it.").font(.footnote).foregroundStyle(Theme.muted)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding()
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal)

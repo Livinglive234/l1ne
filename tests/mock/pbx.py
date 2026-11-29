@@ -13,11 +13,13 @@ instance covers every scenario:
              anything else: answered like 1001; its media goes to port 40000, where --zrtp-peer (tests/zrtp/zrtp_peer.c) speaks ZRTP when it is started
              re-INVITE (hold/resume) is answered and logged with its direction; BYE, REFER (with progress reports; a transfer to 7404 fails), INFO, CANCEL, MESSAGE, SUBSCRIBE are answered
   SUBSCRIBE  message-summary: 200, then a NOTIFY with 3 new voicemails
+             presence: 200, then a NOTIFY with the extension's status (available until GET /presence says otherwise); expires 0 ends it with a final NOTIFY
   STUN       UDP binding requests are answered and logged
 
 A tiny HTTP control port lets a test see and steer it:
   GET /log            everything the server saw, one line each
   GET /clear          forget the log
+  GET /presence?user=1001&state=busy      set an extension's status (available, busy, ringing, away, offline) and tell everyone watching it
   GET /dns?ip=10.0.2.2           the address the DNS server answers for pbx.mock-srv.test and mock-a.test
   GET /peer-goclear              make the ZRTP peer (port 40000) ask to switch its call to unencrypted (GoClear)
   GET /invite?user=7100          ring the registered phone (an incoming call); add &autoanswer=1 for an intercom call that asks to be answered by itself
@@ -184,6 +186,16 @@ async def process(text, send, host, proto):
         await notify(2, "SIP/2.0 404 Not Found\r\n" if "7404" in target else "SIP/2.0 200 OK\r\n", "terminated;reason=noresource")
     elif method == "MESSAGE":
         log("MESSAGE from phone:", user_of(hs["from"]), "->", user_of(ruri), "|", body.strip()); await send(reply(200, "OK", hs, vias))
+    elif method == "SUBSCRIBE" and hs.get("event", "").startswith("presence"):
+        who = user_of(hs["to"]); exp = hs.get("expires", "3600"); log("SUBSCRIBE presence", who, f"expires={exp}")
+        await send(reply(200, "OK", hs, vias, [contact(host, proto), "Expires: " + exp]))
+        sub = {"send": send, "contact": uri_of(hs["contact"]), "from": hs["from"], "to": hs["to"] + (";tag=" + TAG if "tag=" not in hs["to"] else ""), "call": hs["call-id"], "cseq": 0, "proto": proto, "host": host, "who": who}
+        if exp == "0":
+            await presence_notify(sub, terminated=True)
+            PRESENCE_SUBS[:] = [x for x in PRESENCE_SUBS if x["call"] != sub["call"]]
+        else:
+            PRESENCE_SUBS[:] = [x for x in PRESENCE_SUBS if x["call"] != sub["call"]] + [sub]
+            await asyncio.sleep(0.2); await presence_notify(sub)
     elif method == "SUBSCRIBE":
         log("SUBSCRIBE", hs.get("event")); await send(reply(200, "OK", hs, vias, [contact(host, proto), "Expires: " + hs.get("expires", "3600")]))
         summary = "Messages-Waiting: yes\r\nVoice-Message: 3/1 (0/0)\r\n"
@@ -245,6 +257,10 @@ async def http(reader, writer):
     u = urlparse(line.split()[1]) if line else urlparse("/"); q = {k: v[0] for k, v in parse_qs(u.query).items()}; out = "ok"
     if u.path == "/log": out = "\n".join(LOG) + "\n"
     elif u.path == "/clear": LOG.clear()
+    elif u.path == "/presence":
+        who, st = q.get("user", "1001"), q.get("state", "available"); PRESENCE[who] = st
+        for sub in [x for x in PRESENCE_SUBS if x["who"] == who]: await presence_notify(sub)
+        out = f"{who} is now {st}, {len([x for x in PRESENCE_SUBS if x['who'] == who])} watching\n"
     elif u.path == "/dns": DNS_IP[0] = q.get("ip", "127.0.0.1"); out = f"the DNS server now answers {DNS_IP[0]}\n"
     elif u.path == "/peer-goclear": open("/tmp/l1ne-peer-goclear", "w").close(); out = "asked the ZRTP peer to switch the call to unencrypted\n"
     elif u.path == "/invite": out = await invite(q.get("user", "7100"), q.get("autoanswer") == "1")
@@ -267,6 +283,21 @@ async def text(user, body):
     await send(f"MESSAGE {target} SIP/2.0\r\nVia: SIP/2.0/TCP {me}:{args.sip_port};branch=z9hG4bK-{uuid.uuid4().hex[:10]}\r\nMax-Forwards: 70\r\n"
                f"From: <sip:7201@mockpbx>;tag={uuid.uuid4().hex[:8]}\r\nTo: <sip:{user}@mockpbx>\r\nCall-ID: {uuid.uuid4().hex}\r\nCSeq: 1 MESSAGE\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\n\r\n{body}")
     log("-> MESSAGE to phone:", body); return "sent"
+
+PRESENCE = {}; PRESENCE_SUBS = []          # extension -> status; who is watching (each with what it takes to send a NOTIFY in its dialog)
+def pidf(who, state, host):
+    note = {"ringing": "Ringing", "busy": "On the phone", "away": "Away"}.get(state, "")
+    basic = "closed" if state == "offline" else "open"
+    person = {"busy": "<rpid:busy/>", "ringing": "<rpid:busy/>", "away": "<rpid:away/>"}.get(state, "")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\r\n<presence xmlns="urn:ietf:params:xml:ns:pidf" xmlns:dm="urn:ietf:params:xml:ns:pidf:data-model" xmlns:rpid="urn:ietf:params:xml:ns:pidf:rpid" '
+            f'entity="sip:{who}@{host}">\r\n<tuple id="t1"><status><basic>{basic}</basic></status>' + (f"<note>{note}</note>" if note else "") + "</tuple>\r\n"
+            + (f'<dm:person id="p1"><rpid:activities>{person}</rpid:activities></dm:person>\r\n' if person else "") + "</presence>\r\n")
+async def presence_notify(sub, terminated=False):
+    sub["cseq"] += 1; state = PRESENCE.get(sub["who"], "available"); body = pidf(sub["who"], state, sub["host"])
+    await sub["send"](f"NOTIFY {sub['contact']} SIP/2.0\r\nVia: SIP/2.0/{sub['proto'].upper()} {sub['host']}:{args.sip_port};branch=z9hG4bK-{uuid.uuid4().hex[:10]};rport\r\nMax-Forwards: 70\r\n"
+                      f"From: {sub['to']}\r\nTo: {sub['from']}\r\nCall-ID: {sub['call']}\r\nCSeq: {sub['cseq']} NOTIFY\r\n{contact(sub['host'], sub['proto'])}\r\nEvent: presence\r\n"
+                      f"Subscription-State: {'terminated;reason=timeout' if terminated else 'active;expires=3600'}\r\nContent-Type: application/pidf+xml\r\nContent-Length: {len(body)}\r\n\r\n{body}")
+    log("-> NOTIFY presence", sub["who"], state if not terminated else "(ended)")
 
 DNS_IP = ["127.0.0.1"]
 def dns_name(data, off):

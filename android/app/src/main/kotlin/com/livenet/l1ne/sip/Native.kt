@@ -39,6 +39,9 @@ object Native {
     @JvmStatic external fun nConfConnected(from: Int, to: Int): Boolean
     @JvmStatic external fun nCodecName(call: Int): String            // the codec a call uses (tests)
     @JvmStatic external fun nDnsSet(servers: String): Int             // DNS servers (comma-separated) for SIP name lookups, so SRV records are used
+    @JvmStatic external fun nPresenceWatch(uri: String): Int         // start watching an address's status ("sip:1001@pbx")
+    @JvmStatic external fun nPresenceUnwatch(uri: String)
+    @JvmStatic external fun nPresenceResub()                          // subscribe again for everything watched (after a registration or a network change)
     @JvmStatic external fun nIpChange()
     @JvmStatic external fun nSound(on: Boolean)
     @JvmStatic external fun nSendText(acc: Int, to: String, text: String, tag: Int): Int

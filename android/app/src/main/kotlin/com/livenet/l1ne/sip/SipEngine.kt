@@ -71,17 +71,18 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         Native.listener = { t, a, b, s1, s2 -> main.post { event(t, a, b, s1, s2) } }
         Native.nZrtpCache(java.io.File(app.filesDir, "zrtp.cache").absolutePath)
         started = Native.nInit(ca.absolutePath, settings.allowIPv6) == 0
-        if (started) { applyDns(); applyCodecs(); Native.nEarlyMedia(settings.acceptEarlyMedia) }
+        if (started) { applyDns(); syncPresence(); applyCodecs(); Native.nEarlyMedia(settings.acceptEarlyMedia) }
         watchNetwork(); main.postDelayed(statsLoop, 2000)
     }
 
     /** Everything PJSIP tells us arrives here (internal so tests can feed it events without a network). */
     internal fun event(type: String, a: Int, b: Int, s1: String, s2: String) {
         when (type) {
-            "reg" -> accOfPJ[a]?.let { id -> setReg(id, RegistrationText.status(b, s1)) }
+            "reg" -> accOfPJ[a]?.let { id -> setReg(id, RegistrationText.status(b, s1)); if (_registration.value[id] == "Registered") Native.nPresenceResub() }
             "message" -> incomingText(a, s1, s2)
             "xfer" -> transferProgress(a, b, s1, s2 == "1")
             "zrtp" -> zrtpChanged(a, s1)
+            "presence" -> presenceChanged(s1, b)
             "sent" -> sendResult(a, b, s1)
             "mwi" -> accOfPJ[a]?.let { id -> _mwi.value = _mwi.value + (id to b) }
             "incoming", "call" -> {
@@ -155,6 +156,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         }
         if (settings.wifiOnly) registerMissing()
         applyDns()
+        Native.nPresenceResub()
         Native.nIpChange()
     }
 
@@ -192,6 +194,22 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         }.getOrDefault("")
         Native.nDnsSet(own)
     }
+    // ---- presence: the status of the contacts you chose to watch, as the PBX reports it ----
+    /** The addresses of the contacts to watch (set by the application; it asks again through [syncPresence] when they change). */
+    var watchedContacts: () -> List<String> = { emptyList() }
+    /** "user@domain" (lowercase) -> a state (Presence below). */
+    val presence = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private val watching = HashSet<String>()
+    fun syncPresence() {
+        if (!started) return
+        val want = watchedContacts().filter { '@' in it }.map { it.lowercase() }.toSet()
+        (want - watching).forEach { Native.nPresenceWatch("sip:$it") }
+        (watching - want).forEach { Native.nPresenceUnwatch("sip:$it"); presence.value = presence.value - it }
+        watching.clear(); watching.addAll(want)
+    }
+    private fun presenceChanged(uri: String, state: Int) { val key = uri.removePrefix("sip:").lowercase(); if (key in watching) presence.value = presence.value + (key to state) }
+    object Presence { const val UNKNOWN = 0; const val AVAILABLE = 1; const val BUSY = 2; const val RINGING = 3; const val AWAY = 4; const val OFFLINE = 5 }
+
     fun registerAll() = store.accounts.value.forEach { register(it) }
     /** Registers the accounts that are not registered with PJSIP yet and leaves the rest alone. Starting the service or the activity must use this,
      *  not registerAll(): that deletes and re-adds every account, which ends any call in progress (and every call start refreshes the service). */

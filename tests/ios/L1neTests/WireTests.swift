@@ -231,6 +231,22 @@ final class WireTests: XCTestCase {
         engine.hangup(99); engine.sendDTMF(98, "5")                 // a wrong id while a real call is up
         XCTAssertEqual(engine.calls.count, 1, "the real call is untouched")
     }
+    // MARK: presence
+    func testAWatchedContactShowsWhateverThePbxReportsAndStopsWhenUnwatched() throws {
+        let store = ContactsStore.shared; let address = "1001@\(host)"
+        let a = try registered(account("7100")); _ = http("/presence?user=1001&state=available")
+        store.setWatch(address: address, name: "Presence Pat", account: a.id, true)
+        defer { _ = http("/presence?user=1001&state=available"); store.remove(store.contacts.filter { $0.address == address }.map(\.id)) }
+        try waitFor("the first status") { engine.presence[address] == .available }
+        for (state, expected) in [("busy", Presence.busy), ("ringing", .ringing), ("away", .away), ("offline", .offline), ("available", .available)] {
+            _ = http("/presence?user=1001&state=\(state)")
+            try waitFor("the status \(state)") { engine.presence[address] == expected }
+        }
+        store.setWatch(address: address, name: "Presence Pat", account: a.id, false)
+        try waitFor("the status to go") { engine.presence[address] == nil }
+        try waitServer("SUBSCRIBE presence 1001 expires=0")
+    }
+
     // MARK: conference calls and call waiting
     private func twoCalls() throws -> (Account, Int32, Int32) {
         _ = pjsua_set_null_snd_dev()                  // the bridge only processes connections on the sound device's clock, and the simulator has no sound device

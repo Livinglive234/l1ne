@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import AVFoundation
 import CPJSIP
 
@@ -177,6 +178,7 @@ final class SIPEngine: ObservableObject {
         cfg.cb.on_call_media_state = { call in
             Task { @MainActor in SIPEngine.shared.mediaChanged(call: call) }
         }
+        cfg.cb.on_buddy_state = l1ne_presence_on_buddy_state
         cfg.cb.on_reg_state = { acc in
             Task { @MainActor in SIPEngine.shared.regChanged(acc: acc) }
         }
@@ -215,6 +217,11 @@ final class SIPEngine: ObservableObject {
 
         guard pjsua_init(&cfg, &log, &media) == 0 else { return }
         l1ne_opus_setup()                                  // Opus: wideband and mono, like the audio path
+        l1ne_presence_set_listener { uri, state in
+            guard let uri else { return }
+            let u = String(cString: uri), s = Int(state)
+            Task { @MainActor in SIPEngine.shared.presenceChanged(uri: u, state: s) }
+        }
         applyDNS()                                         // the phone's DNS servers, so SIP names are looked up with SRV records
 
         // Transports. TLS verifies the server against the CA bundle shipped in the app (OpenSSL has no access to the
@@ -243,6 +250,7 @@ final class SIPEngine: ObservableObject {
 
         cfgPool = pjsua_pool_create("l1ne-cfg", 2048, 2048)
         guard pjsua_start() == 0 else { return }
+        contactsWatcher = ContactsStore.shared.$contacts.sink { [weak self] list in DispatchQueue.main.async { self?.syncPresence(list) } }          // follows the contacts you chose to watch
         _ = pjsua_set_no_snd_dev()      // the sound device opens only once CallKit has activated the audio session
         started = true
         applyCodecs()
@@ -422,6 +430,7 @@ final class SIPEngine: ObservableObject {
     func networkChanged() {
         guard started else { return }
         applyDNS()
+        l1ne_presence_resubscribe()
         unansweredAtNetworkChange = Set(calls.filter { !$0.connected && !$0.incoming }.map(\.id))
         if AppSettings.shared.wifiOnly { reregisterAll(); return }
         var p = pjsua_ip_change_param()
@@ -436,6 +445,26 @@ final class SIPEngine: ObservableObject {
         let code = Int(info.status.rawValue)
         let text = str(info.status_text)
         registration[id] = (code >= 200 && code < 300 && info.expires > 0) ? "Registered" : "\(code) \(text)"
+        if registration[id] == "Registered" { l1ne_presence_resubscribe() }          // the PBX can be asked for statuses now
+    }
+
+    // MARK: presence (the status of the contacts you chose to watch, as the PBX reports it)
+
+    /// "user@domain" (lowercase) -> what they are doing.
+    @Published var presence: [String: Presence] = [:]
+    private var watching: Set<String> = []
+    private var contactsWatcher: AnyCancellable?
+    /// Watches the contacts that have "Show their status" on, and stops for the others.
+    func syncPresence(_ list: [Contact]? = nil) {
+        guard started else { return }
+        let want = Set((list ?? ContactsStore.shared.contacts).filter { $0.watch == true && $0.address.contains("@") }.map { $0.address.lowercased() })
+        for a in want.subtracting(watching) { _ = l1ne_presence_watch("sip:" + a) }
+        for a in watching.subtracting(want) { l1ne_presence_unwatch("sip:" + a); presence[a] = nil }
+        watching = want
+    }
+    fileprivate func presenceChanged(uri: String, state: Int) {
+        let key = uri.lowercased().replacingOccurrences(of: "sip:", with: "")
+        if watching.contains(key) { presence[key] = Presence(rawValue: state) ?? .unknown }
     }
 
     /// Only when you ask (Check messaging on the account page): sends one hidden text to the account's own address. A server

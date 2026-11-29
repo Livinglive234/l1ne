@@ -272,6 +272,24 @@ class WireTest {
         N.nHangup(99); N.nStats(98)                                  // a wrong id while a real call is up
         assertEquals(1, engine.calls.value.size, "the real call is untouched")
     }
+    // ---- presence ----
+    @Test fun aWatchedContactShowsWhateverThePbxReportsAndStopsWhenUnwatched() {
+        val contacts = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).contacts
+        val address = "1001@$host"; val key = address.lowercase()
+        val a = registered(account("7100")); http("/presence?user=1001&state=available")
+        main { contacts.setWatch(address, "Presence Pat", a.id, true) }
+        try {
+            waitFor("the first status") { engine.presence.value[key] == com.livenet.l1ne.sip.SipEngine.Presence.AVAILABLE }
+            val P = com.livenet.l1ne.sip.SipEngine.Presence
+            for ((state, expected) in listOf("busy" to P.BUSY, "ringing" to P.RINGING, "away" to P.AWAY, "offline" to P.OFFLINE, "available" to P.AVAILABLE)) {
+                http("/presence?user=1001&state=$state"); waitFor("the status $state") { engine.presence.value[key] == expected }
+            }
+            main { contacts.setWatch(address, "Presence Pat", a.id, false) }
+            waitFor("the status to go") { engine.presence.value[key] == null }
+            waitServer("SUBSCRIBE presence 1001 expires=0")
+        } finally { http("/presence?user=1001&state=available"); main { contacts.remove(contacts.contacts.value.filter { it.address == address }.map { it.id }.firstOrNull() ?: "") } }
+    }
+
     // ---- conference calls and call waiting ----
     private fun twoCalls(): Triple<Account, Int, Int> {
         val a = registered(account("7100")); dial(a, "1001"); waitFor("the first call to be answered") { engine.calls.value.firstOrNull()?.active == true }
@@ -299,7 +317,7 @@ class WireTest {
         main { engine.toggleHold(second) }; waitFor("the conference to be resumed") { engine.held.value.isEmpty() }
         main { engine.hangup(first) }
         waitFor("one member to leave") { engine.calls.value.size == 1 }
-        assertTrue(engine.conference.value.isEmpty(), "with one call left it is an ordinary call again"); assertEquals(second, engine.calls.value.first().id)
+        waitFor("it to be an ordinary call again (with one call left)") { engine.conference.value.isEmpty() }; assertEquals(second, engine.calls.value.first().id)
     }
     private fun callWaiting(): Triple<Account, Int, Int> {
         val a = registered(account("7100")); dial(a, "1001"); waitFor("the call to be answered") { engine.calls.value.firstOrNull()?.active == true }

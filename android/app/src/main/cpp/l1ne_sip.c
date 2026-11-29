@@ -37,6 +37,7 @@ static void reg_thread(void) { if (!pj_thread_is_registered()) { static pj_threa
 #include "l1ne_conference.h"
 #include "l1ne_opus.h"
 #include "l1ne_dns.h"
+#include "l1ne_presence.h"
 static int g_auto[PJSUA_MAX_CALLS];            /* the INVITE asked to be answered automatically (an intercom or page) */
 static void send_call(pjsua_call_id id, const char *type) {
     pjsua_call_info ci; if (pjsua_call_get_info(id, &ci) != 0) return;
@@ -49,6 +50,8 @@ static void send_call(pjsua_call_id id, const char *type) {
 /* ZRTP: "state|code|cacheMismatch|knownBefore|verified|failure" for a call, as it changes (see native/zrtp) */
 #include "l1ne_zrtp_tp.h"
 static char g_zrtp_path[512];
+static void presence_listener(const char *uri, int state) { emit("presence", 0, state, uri, ""); }
+
 static void zrtp_listener(void *u, int call, const l1ne_zrtp_info *i) {
     (void)u; char s[80]; snprintf(s, sizeof s, "%d|%s|%d|%d|%d|%d|%d|%d|%d", i->state, i->sas, i->cache_mismatch, i->known_before, i->verified, i->failure, i->can_go_clear, i->clear_state, i->cleared_by_us);
     emit("zrtp", call, i->state, s, "");
@@ -118,10 +121,11 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nInit(JNIEnv *env, jclas
     l1ne_zrtp_init(g_zrtp_path, zrtp_listener, NULL);
     pjsua_config cfg; pjsua_config_default(&cfg); cfg.max_calls = 4;
     cfg.cb.on_incoming_call = on_incoming; cfg.cb.on_call_state = on_call_state; cfg.cb.on_call_media_state = on_media_state;
-    cfg.cb.on_reg_state = on_reg_state; cfg.cb.on_mwi_info = on_mwi; cfg.cb.on_pager2 = on_pager; cfg.cb.on_pager_status2 = on_pager_status; cfg.cb.on_call_transfer_status = on_xfer_status; cfg.cb.on_create_media_transport = l1ne_zrtp_on_create_media_transport;
+    cfg.cb.on_buddy_state = l1ne_presence_on_buddy_state; cfg.cb.on_reg_state = on_reg_state; cfg.cb.on_mwi_info = on_mwi; cfg.cb.on_pager2 = on_pager; cfg.cb.on_pager_status2 = on_pager_status; cfg.cb.on_call_transfer_status = on_xfer_status; cfg.cb.on_create_media_transport = l1ne_zrtp_on_create_media_transport;
     pjsua_logging_config lc; pjsua_logging_config_default(&lc); lc.console_level = 0; lc.level = 5; lc.cb = log_cb;
     pjsua_media_config mc; pjsua_media_config_default(&mc); mc.snd_auto_close_time = 5;
     if ((st = pjsua_init(&cfg, &lc, &mc)) != PJ_SUCCESS) return st;
+    l1ne_presence_set_listener(presence_listener);
     l1ne_opus_setup();                                       /* Opus: wideband and mono, like the audio path */
     pj_log_set_level(5); pj_log_set_log_func((void (*)(int, const char *, int))log_cb);
     pjsua_transport_config t; pjsua_transport_config_default(&t);
@@ -213,6 +217,13 @@ JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nRefreshReg(JNIEnv *e, j
 JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nDnsSet(JNIEnv *env, jclass c, jstring js) {
     (void)c; reg_thread(); const char *s = (*env)->GetStringUTFChars(env, js, NULL); int r = l1ne_dns_set(s); (*env)->ReleaseStringUTFChars(env, js, s); return r;
 }
+JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nPresenceWatch(JNIEnv *env, jclass c, jstring js) {
+    (void)c; reg_thread(); const char *s = (*env)->GetStringUTFChars(env, js, NULL); int r = l1ne_presence_watch(s); (*env)->ReleaseStringUTFChars(env, js, s); return r;
+}
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nPresenceUnwatch(JNIEnv *env, jclass c, jstring js) {
+    (void)c; reg_thread(); const char *s = (*env)->GetStringUTFChars(env, js, NULL); l1ne_presence_unwatch(s); (*env)->ReleaseStringUTFChars(env, js, s);
+}
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nPresenceResub(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); l1ne_presence_resubscribe(); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nIpChange(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); pjsua_ip_change_param p; pjsua_ip_change_param_default(&p); pjsua_handle_ip_change(&p); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nSound(JNIEnv *e, jclass c, jboolean on) {
     (void)e; (void)c; reg_thread(); if (on) pjsua_set_snd_dev(PJMEDIA_AUD_DEFAULT_CAPTURE_DEV, PJMEDIA_AUD_DEFAULT_PLAYBACK_DEV); else pjsua_set_no_snd_dev();

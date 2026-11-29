@@ -19,6 +19,11 @@ import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.livenet.l1ne.sip.SipEngine
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +73,7 @@ fun ContactsScreen(open: (Dest) -> Unit) {
         }
     }
 
+    val presence by app.engine.presence.collectAsState()
     val grouped = remember(contacts, search) {
         val shown = contacts.filter { search.isEmpty() || it.name.contains(search, true) || it.address.contains(search, true) }
         val letters = shown.groupBy { it.name.firstOrNull()?.takeIf { c -> c.isLetter() }?.uppercase() ?: "#" }.toSortedMap()
@@ -101,7 +107,10 @@ fun ContactsScreen(open: (Dest) -> Unit) {
                     Row(Modifier.fillMaxWidth().clickable { open(Dest.Person(PersonTarget(c.name, c.address, c.accountID))) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(48.dp, initialsOf(c.name), L1neColors.Brand.copy(alpha = 0.14f)); Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(c.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (c.watch) presence[c.address.lowercase()]?.takeIf { it != SipEngine.Presence.UNKNOWN }?.let { PresenceDot(it); Spacer(Modifier.width(6.dp)) }
+                                Text(c.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             Text(c.address, style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         CallCircleButton { app.engine.call(c.address, app.store.account(c.accountID) ?: app.store.selected) }
@@ -164,8 +173,9 @@ private fun LinkImportDialog(onClose: () -> Unit, report: (String) -> Unit) {
 fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
     val app = LocalApp.current
     val contacts by app.contacts.contacts.collectAsState(); val accounts by app.store.accounts.collectAsState()
-    val callRecords by app.callLog.records.collectAsState()
+    val callRecords by app.callLog.records.collectAsState(); val presence by app.engine.presence.collectAsState()
     val saved = contacts.any { it.address.equals(p.address, true) }; val favorite = contacts.any { it.favorite && it.address.equals(p.address, true) }
+    val watching = contacts.any { it.watch && it.address.equals(p.address, true) }; val status = if (watching) presence[p.address.lowercase()]?.takeIf { it != SipEngine.Presence.UNKNOWN } else null
     val account = accounts.firstOrNull { it.id == p.accountID } ?: app.store.selected
     var added by remember { mutableStateOf(false) }
     PageScaffold("", onBack) { pad ->
@@ -173,6 +183,7 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
             Spacer(Modifier.height(8.dp))
             Avatar(120.dp, initialsOf(p.name), L1neColors.Brand.copy(alpha = 0.14f))
             Text(p.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            status?.let { Row(verticalAlignment = Alignment.CenterVertically) { PresenceDot(it); Spacer(Modifier.width(8.dp)); Text(presenceLabel(it), color = L1neColors.Muted) } }
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 Action(Icons.Filled.Call, "call") { app.engine.call(p.address, account) }
                 Action(if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder, "favorite") { app.contacts.setFavorite(p.address, p.name, p.accountID, !favorite) }
@@ -183,6 +194,7 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
                     Text("SIP address", style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted)
                     SelectionContainer { Text(p.address) }
                     if (accounts.size > 1 && account != null) Text("via ${account.titleWithUser}", style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted)
+                    if (p.address.contains("@")) SwitchRow("Show their status", watching, subtitle = "Whether they are free or on a call, as your PBX reports it. Needs your PBX to share it.") { app.contacts.setWatch(p.address, p.name, p.accountID, it) }
                 }
             }
             // every call with this person, newest first, each with how it went and how it was encrypted
@@ -208,6 +220,14 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
             if (p.address.contains("@") && !saved) TextButton({ if (app.contacts.add(p.name, p.address, p.accountID)) added = true }, enabled = !added) { Text(if (added) "Added" else "Add to contacts", color = L1neColors.Brand) }
         }
     }
+}
+
+/** The state names the PBX's status is shown with (the numbers are SipEngine.Presence). */
+private fun presenceLabel(state: Int) = when (state) { SipEngine.Presence.AVAILABLE -> "Available"; SipEngine.Presence.BUSY -> "On a call"; SipEngine.Presence.RINGING -> "Ringing"; SipEngine.Presence.AWAY -> "Away"; SipEngine.Presence.OFFLINE -> "Offline"; else -> "" }
+@Composable
+private fun PresenceDot(state: Int) {
+    val color = when (state) { SipEngine.Presence.AVAILABLE -> L1neColors.Brand; SipEngine.Presence.BUSY, SipEngine.Presence.RINGING -> L1neColors.Danger; SipEngine.Presence.AWAY -> androidx.compose.ui.graphics.Color(0xFFE0A030); else -> L1neColors.Muted }
+    Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color).semantics { contentDescription = presenceLabel(state) })
 }
 
 @Composable

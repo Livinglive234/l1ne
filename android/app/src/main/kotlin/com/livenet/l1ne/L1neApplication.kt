@@ -45,5 +45,6 @@ class L1neApplication : Application() {
         telecom = com.livenet.l1ne.sip.CallTelecom(this); telecom.register(); com.livenet.l1ne.sip.CallNotifications.channels(this)
         engine.telecom = telecom; engine.contactResolver = { u, d -> contacts.name(u, d) }
         engine.callLog = callLog; engine.messages = messages
+        engine.watchedContacts = { contacts.contacts.value.filter { it.watch }.map { it.address } }; contacts.onChanged = { engine.syncPresence() }
     }
 }
