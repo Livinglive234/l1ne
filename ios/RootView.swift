@@ -176,6 +176,7 @@ struct RecentsView: View {
                                 avatar(r, name: n)
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 5) {
+                                        PresenceDotFor(address: r.peer)
                                         Text(g.count > 1 ? "\(n) (\(g.count))" : n).font(.body.weight(.medium))
                                             .foregroundStyle(r.direction == .missed ? Theme.danger : Theme.text).lineLimit(1)
                                         if let s = r.security, !s.isEmpty {         // encrypted; a seal when the code was compared with this person

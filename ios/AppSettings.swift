@@ -40,6 +40,9 @@ final class AppSettings: ObservableObject {
 
     /// Calls also appear in the iPhone Phone app's Recents (through CallKit). On by default.
     @Published var callsInPhoneApp: Bool { didSet { d.set(callsInPhoneApp, forKey: "set.callsInPhone"); CallKitManager.shared.applySettings() } }
+    /// Show whether people are free or on a call (as the PBX reports it): for your contacts (on by default) and for the people in Recents (off by default).
+    @Published var presenceContacts: Bool { didSet { d.set(presenceContacts, forKey: "set.presenceContacts") } }
+    @Published var presenceRecents: Bool { didSet { d.set(presenceRecents, forKey: "set.presenceRecents") } }
     @Published var showVoicemailTab: Bool { didSet { d.set(showVoicemailTab, forKey: "set.vmTab") } }
     @Published var showKeypadVoicemail: Bool { didSet { d.set(showKeypadVoicemail, forKey: "set.vmKeypad") } }
     /// LATER: a notification when a new voicemail arrives. Stored but not acted on yet (it needs push, see docs/ROADMAP.md).
@@ -49,6 +52,8 @@ final class AppSettings: ObservableObject {
         appearance = Appearance(rawValue: d.string(forKey: "set.appearance") ?? "") ?? .system
         ringbackTone = RingbackTone(rawValue: d.string(forKey: "set.ringback") ?? "") ?? .uk
         callsInPhoneApp = d.object(forKey: "set.callsInPhone") as? Bool ?? true
+        presenceContacts = d.object(forKey: "set.presenceContacts") as? Bool ?? true
+        presenceRecents = d.bool(forKey: "set.presenceRecents")
         showVoicemailTab = d.bool(forKey: "set.vmTab")
         showKeypadVoicemail = d.object(forKey: "set.vmKeypad") as? Bool ?? true
         voicemailNotify = d.bool(forKey: "set.vmNotify")

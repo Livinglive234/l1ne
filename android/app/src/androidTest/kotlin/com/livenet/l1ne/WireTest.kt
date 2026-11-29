@@ -284,10 +284,15 @@ class WireTest {
             for ((state, expected) in listOf("busy" to P.BUSY, "ringing" to P.RINGING, "away" to P.AWAY, "offline" to P.OFFLINE, "available" to P.AVAILABLE)) {
                 http("/presence?user=1001&state=$state"); waitFor("the status $state") { engine.presence.value[key] == expected }
             }
-            main { contacts.setWatch(address, "Presence Pat", a.id, false) }
+            main { settings.presenceContacts = false }
             waitFor("the status to go") { engine.presence.value[key] == null }
             waitServer("SUBSCRIBE presence 1001 expires=0")
-        } finally { http("/presence?user=1001&state=available"); main { contacts.remove(contacts.contacts.value.filter { it.address == address }.map { it.id }.firstOrNull() ?: "") } }
+            // the people in Recents are watched only when that switch is on
+            main { callLog.add(com.livenet.l1ne.data.CallRecord(peer = address, accountID = a.id, direction = com.livenet.l1ne.data.Direction.OUTGOING, duration = 5)) }
+            Thread.sleep(1500); assertNull(engine.presence.value[key])
+            main { settings.presenceRecents = true }
+            waitFor("the status of a person in Recents") { engine.presence.value[key] == com.livenet.l1ne.sip.SipEngine.Presence.AVAILABLE }
+        } finally { main { settings.presenceRecents = false; settings.presenceContacts = true; callLog.removeAll() };  http("/presence?user=1001&state=available"); main { contacts.remove(contacts.contacts.value.filter { it.address == address }.map { it.id }.firstOrNull() ?: "") } }
     }
 
     // ---- conference calls and call waiting ----

@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
     val app = LocalApp.current; val s = app.settings
     val appearance by s.appearanceF.collectAsState(); val autoRec by s.autoRecordF.collectAsState(); val wifi by s.wifiOnlyF.collectAsState(); val v6 by s.allowIPv6F.collectAsState()
+    val presContacts by s.presenceContactsF.collectAsState(); val presRecents by s.presenceRecentsF.collectAsState()
     val vmTab by s.vmTabF.collectAsState(); val vmKey by s.vmKeypadF.collectAsState(); val vmNotify by s.vmNotifyF.collectAsState(); val prov by s.provisioningF.collectAsState()
     val contacts by app.contacts.contacts.collectAsState()
     val keepAlive by s.keepAliveF.collectAsState()
@@ -101,6 +102,9 @@ fun SettingsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
             }
             FooterText("Fetches a Linphone-style configuration file once, shows you what it contains, and adds the accounts you confirm.")
 
+            SectionHeader("Presence")
+            Card { SwitchRow("Show status of contacts", presContacts) { s.presenceContacts = it }; RowDivider(); SwitchRow("Show status in Recents", presRecents) { s.presenceRecents = it } }
+            FooterText("Whether people are free or on a call, as your PBX reports it. It needs your PBX to share it, and it only covers people with a user@domain address.")
             SectionHeader("Voicemail")
             Card { SwitchRow("Voicemail tab", vmTab) { s.showVoicemailTab = it }; RowDivider(); SwitchRow("Voicemail button on keypad", vmKey) { s.showKeypadVoicemail = it }; RowDivider()
                 SwitchRow("Notify me of new voicemail", vmNotify, enabled = false) { s.voicemailNotify = it } }

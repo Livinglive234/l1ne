@@ -250,7 +250,9 @@ final class SIPEngine: ObservableObject {
 
         cfgPool = pjsua_pool_create("l1ne-cfg", 2048, 2048)
         guard pjsua_start() == 0 else { return }
-        contactsWatcher = ContactsStore.shared.$contacts.sink { [weak self] list in DispatchQueue.main.async { self?.syncPresence(list) } }          // follows the contacts you chose to watch
+        contactsWatcher = Publishers.MergeMany(ContactsStore.shared.$contacts.map { _ in () }.eraseToAnyPublisher(), CallLogStore.shared.$records.map { _ in () }.eraseToAnyPublisher(),
+                                               AppSettings.shared.$presenceContacts.map { _ in () }.eraseToAnyPublisher(), AppSettings.shared.$presenceRecents.map { _ in () }.eraseToAnyPublisher())
+            .sink { [weak self] in DispatchQueue.main.async { self?.syncPresence() } }          // follows the contacts, the recent calls and the two switches
         _ = pjsua_set_no_snd_dev()      // the sound device opens only once CallKit has activated the audio session
         started = true
         applyCodecs()
@@ -454,10 +456,14 @@ final class SIPEngine: ObservableObject {
     @Published var presence: [String: Presence] = [:]
     private var watching: Set<String> = []
     private var contactsWatcher: AnyCancellable?
-    /// Watches the contacts that have "Show their status" on, and stops for the others.
-    func syncPresence(_ list: [Contact]? = nil) {
+    /// Watches the people the two Presence switches cover (contacts, and the people in Recents), and stops for the others.
+    func syncPresence() {
         guard started else { return }
-        let want = Set((list ?? ContactsStore.shared.contacts).filter { $0.watch != false && $0.address.contains("@") }.map { $0.address.lowercased() })
+        let s = AppSettings.shared
+        var addresses: [String] = []
+        if s.presenceContacts { addresses += ContactsStore.shared.contacts.map(\.address) }
+        if s.presenceRecents { addresses += CallLogStore.shared.records.prefix(100).map(\.peer) }       // the newest hundred calls: each person watched is one subscription on the PBX
+        let want = Set(addresses.filter { $0.contains("@") }.map { $0.lowercased() })
         for a in want.subtracting(watching) { _ = l1ne_presence_watch("sip:" + a) }
         for a in watching.subtracting(want) { l1ne_presence_unwatch("sip:" + a); presence[a] = nil }
         watching = want

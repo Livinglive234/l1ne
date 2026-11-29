@@ -236,15 +236,21 @@ final class WireTests: XCTestCase {
         let store = ContactsStore.shared; let address = "1001@\(host)"
         let a = try registered(account("7100")); _ = http("/presence?user=1001&state=available")
         _ = store.add(name: "Presence Pat", address: address, account: a.id)          // a new contact is watched without being asked
-        defer { _ = http("/presence?user=1001&state=available"); store.remove(store.contacts.filter { $0.address == address }.map(\.id)) }
+        defer { AppSettings.shared.presenceContacts = true; _ = http("/presence?user=1001&state=available"); store.remove(store.contacts.filter { $0.address == address }.map(\.id)) }
         try waitFor("the first status") { engine.presence[address] == .available }
         for (state, expected) in [("busy", Presence.busy), ("ringing", .ringing), ("away", .away), ("offline", .offline), ("available", .available)] {
             _ = http("/presence?user=1001&state=\(state)")
             try waitFor("the status \(state)") { engine.presence[address] == expected }
         }
-        store.setWatch(address: address, name: "Presence Pat", account: a.id, false)
+        AppSettings.shared.presenceContacts = false
         try waitFor("the status to go") { engine.presence[address] == nil }
         try waitServer("SUBSCRIBE presence 1001 expires=0")
+        // the people in Recents are watched only when that switch is on
+        CallLogStore.shared.add(CallRecord(peer: address, accountID: a.id, direction: .outgoing, duration: 5))
+        Thread.sleep(forTimeInterval: 1.5); XCTAssertNil(engine.presence[address])
+        AppSettings.shared.presenceRecents = true
+        defer { AppSettings.shared.presenceRecents = false; CallLogStore.shared.removeAll() }
+        try waitFor("the status of a person in Recents") { engine.presence[address] == .available }
     }
 
     // MARK: conference calls and call waiting

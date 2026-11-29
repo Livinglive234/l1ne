@@ -108,7 +108,7 @@ fun ContactsScreen(open: (Dest) -> Unit) {
                         Avatar(48.dp, initialsOf(c.name), L1neColors.Brand.copy(alpha = 0.14f)); Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (c.watch) presence[c.address.lowercase()]?.takeIf { it != SipEngine.Presence.UNKNOWN }?.let { PresenceDot(it); Spacer(Modifier.width(6.dp)) }
+                                presence[c.address.lowercase()]?.takeIf { it != SipEngine.Presence.UNKNOWN }?.let { PresenceDot(it); Spacer(Modifier.width(6.dp)) }
                                 Text(c.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Text(c.address, style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -175,7 +175,7 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
     val contacts by app.contacts.contacts.collectAsState(); val accounts by app.store.accounts.collectAsState()
     val callRecords by app.callLog.records.collectAsState(); val presence by app.engine.presence.collectAsState()
     val saved = contacts.any { it.address.equals(p.address, true) }; val favorite = contacts.any { it.favorite && it.address.equals(p.address, true) }
-    val watching = contacts.any { it.watch && it.address.equals(p.address, true) }; val status = if (watching) presence[p.address.lowercase()]?.takeIf { it != SipEngine.Presence.UNKNOWN } else null
+    val status = presence[p.address.lowercase()]?.takeIf { it != SipEngine.Presence.UNKNOWN }
     val account = accounts.firstOrNull { it.id == p.accountID } ?: app.store.selected
     var added by remember { mutableStateOf(false) }
     PageScaffold("", onBack) { pad ->
@@ -194,7 +194,6 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
                     Text("SIP address", style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted)
                     SelectionContainer { Text(p.address) }
                     if (accounts.size > 1 && account != null) Text("via ${account.titleWithUser}", style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted)
-                    if (p.address.contains("@")) SwitchRow("Show their status", watching, subtitle = "Whether they are free or on a call, as your PBX reports it. On for everyone unless you turn it off; needs your PBX to share it.") { app.contacts.setWatch(p.address, p.name, p.accountID, it) }
                 }
             }
             // every call with this person, newest first, each with how it went and how it was encrypted
@@ -225,7 +224,7 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
 /** The state names the PBX's status is shown with (the numbers are SipEngine.Presence). */
 private fun presenceLabel(state: Int) = when (state) { SipEngine.Presence.AVAILABLE -> "Available"; SipEngine.Presence.BUSY -> "On a call"; SipEngine.Presence.RINGING -> "Ringing"; SipEngine.Presence.AWAY -> "Away"; SipEngine.Presence.OFFLINE -> "Offline"; else -> "" }
 @Composable
-private fun PresenceDot(state: Int) {
+fun PresenceDot(state: Int) {
     val color = when (state) { SipEngine.Presence.AVAILABLE -> L1neColors.Brand; SipEngine.Presence.BUSY, SipEngine.Presence.RINGING -> L1neColors.Danger; SipEngine.Presence.AWAY -> androidx.compose.ui.graphics.Color(0xFFE0A030); else -> L1neColors.Muted }
     Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color).semantics { contentDescription = presenceLabel(state) })
 }

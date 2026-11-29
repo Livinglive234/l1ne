@@ -27,6 +27,7 @@ fun RecentsScreen(open: (Dest) -> Unit) {
     val records by app.callLog.records.collectAsState()
     val contacts by app.contacts.contacts.collectAsState()
     val accounts by app.store.accounts.collectAsState()
+    val presence by app.engine.presence.collectAsState(); val showStatus by app.settings.presenceRecentsF.collectAsState()
     var missedOnly by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -72,6 +73,7 @@ fun RecentsScreen(open: (Dest) -> Unit) {
                     Avatar(48.dp, initialsOf(name)); Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showStatus) presence[r.peer.lowercase()]?.takeIf { it != com.livenet.l1ne.sip.SipEngine.Presence.UNKNOWN }?.let { PresenceDot(it); Spacer(Modifier.width(6.dp)) }
                         Text(if (g.size > 1) "$name (${g.size})" else name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.Medium, color = if (missed) L1neColors.Danger else L1neColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (r.security.isNotEmpty()) { Spacer(Modifier.width(6.dp)); Icon(if (r.security.endsWith("verified")) Icons.Filled.Verified else Icons.Filled.Lock, if (r.security.endsWith("verified")) "Encrypted, code verified" else "Encrypted", Modifier.size(14.dp), tint = L1neColors.Brand) }
                         }

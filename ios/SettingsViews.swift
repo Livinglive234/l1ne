@@ -50,6 +50,14 @@ struct SettingsView: View {
                 .listRowBackground(Theme.surface)
 
                 Section {
+                    Toggle("Show status of contacts", isOn: $settings.presenceContacts)
+                    Toggle("Show status in Recents", isOn: $settings.presenceRecents)
+                } header: { Text("Presence") } footer: {
+                    Text("Whether people are free or on a call, as your PBX reports it. It needs your PBX to share it, and it only covers people with a user@domain address.")
+                }
+                .listRowBackground(Theme.surface)
+
+                Section {
                     Toggle("Voicemail tab", isOn: $settings.showVoicemailTab)
                     Toggle("Voicemail button on keypad", isOn: $settings.showKeypadVoicemail)
                     Toggle("Notify me of new voicemail", isOn: $settings.voicemailNotify).disabled(true)

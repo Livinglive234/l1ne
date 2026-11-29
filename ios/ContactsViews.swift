@@ -58,7 +58,7 @@ struct ContactsView: View {
                                             .background(Theme.brand.opacity(0.14), in: Circle())
                                         VStack(alignment: .leading, spacing: 2) {
                                             HStack(spacing: 6) {
-                                                if c.watch != false, let st = engine.presence[c.address.lowercased()], st != .unknown { PresenceDot(state: st) }
+                                                if let st = engine.presence[c.address.lowercased()], st != .unknown { PresenceDot(state: st) }
                                                 Text(c.name).font(.body.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
                                             }
                                             Text(c.address).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)

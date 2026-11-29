@@ -1,7 +1,7 @@
 # Presence: seeing whether a contact is free or on a call
 
 L1ne can show what a contact is doing, as your PBX reports it: **Available**, **On a call**, **Ringing**, **Away** or **Offline**. It appears as a coloured dot in
-Contacts and as a line on the person's page. Every saved contact is watched by default; to stop for one person, open them and turn off **Show their status**.
+Contacts and as a line on the person's page. Two switches in Settings decide who is watched: **Show status of contacts** (on by default) and **Show status in Recents** (off by default; it covers the people in your newest 100 calls). There is no per-person switch.
 
 ## How it works
 For each watched contact the phone sends one SIP `SUBSCRIBE` for the `presence` event to the PBX, over the account's own connection. The PBX answers, then sends a

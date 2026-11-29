@@ -1,6 +1,7 @@
 package com.livenet.l1ne
 
 import android.app.Application
+import kotlinx.coroutines.launch
 import com.livenet.l1ne.data.AccountStore
 import com.livenet.l1ne.sip.SipEngine
 
@@ -45,6 +46,8 @@ class L1neApplication : Application() {
         telecom = com.livenet.l1ne.sip.CallTelecom(this); telecom.register(); com.livenet.l1ne.sip.CallNotifications.channels(this)
         engine.telecom = telecom; engine.contactResolver = { u, d -> contacts.name(u, d) }
         engine.callLog = callLog; engine.messages = messages
-        engine.watchedContacts = { contacts.contacts.value.filter { it.watch }.map { it.address } }; contacts.onChanged = { engine.syncPresence() }
+        engine.watchedContacts = { (if (settings.presenceContacts) contacts.contacts.value.map { it.address } else emptyList()) + (if (settings.presenceRecents) callLog.records.value.take(100).map { it.peer } else emptyList()) }
+        // follows the contacts, the recent calls and the two Presence switches
+        kotlinx.coroutines.MainScope().let { it.launch { kotlinx.coroutines.flow.combine(contacts.contacts, callLog.records, settings.presenceContactsF, settings.presenceRecentsF) { _, _, _, _ -> }.collect { engine.syncPresence() } } }
     }
 }

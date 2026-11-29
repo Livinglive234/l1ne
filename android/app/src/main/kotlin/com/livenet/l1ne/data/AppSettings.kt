@@ -23,6 +23,9 @@ class AppSettings(context: Context) {
     /** What you hear while the other phone rings (the PBX usually sends nothing, so L1ne plays it). */
     val ringbackF = MutableStateFlow(com.livenet.l1ne.sip.RingbackTone.entries.firstOrNull { it.name == p.getString("ringback", "") } ?: com.livenet.l1ne.sip.RingbackTone.UK)
     var ringback get() = ringbackF.value; set(v) { ringbackF.value = v; p.edit().putString("ringback", v.name).apply() }
+    /** Show whether people are free or on a call: for the contacts (on by default) and for the people in Recents (off by default). */
+    val presenceContactsF = bool("presenceContacts", true); var presenceContacts get() = presenceContactsF.value; set(v) = presenceContactsF.save("presenceContacts", v)
+    val presenceRecentsF = bool("presenceRecents", false); var presenceRecents get() = presenceRecentsF.value; set(v) = presenceRecentsF.save("presenceRecents", v)
     val vmTabF = bool("vmTab", false); var showVoicemailTab get() = vmTabF.value; set(v) = vmTabF.save("vmTab", v)
     val vmKeypadF = bool("vmKeypad", true); var showKeypadVoicemail get() = vmKeypadF.value; set(v) = vmKeypadF.save("vmKeypad", v)
     val vmNotifyF = bool("vmNotify", false); var voicemailNotify get() = vmNotifyF.value; set(v) = vmNotifyF.save("vmNotify", v)
