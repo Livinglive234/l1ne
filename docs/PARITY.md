@@ -43,7 +43,7 @@ This file records the decisions from that comparison (what L1ne copies, in what 
 | Linphone setting | L1ne | Tier | Notes |
 |---|---|---|---|
 | Meetings, show past meetings, default layout | Skip scheduling | C | Scheduled meetings need Linphone's conference server |
-| Conference calls | 3-way conference on the phone, and join a PBX conference room by dialing | B | pjsua's conference bridge mixes calls locally; Asterisk ConfBridge rooms need dialplan on the PBX |
+| Conference calls | 3-way conference on the phone, and join a PBX conference room by dialing | Built (the 3-way part) | "merge" joins up to four calls through pjsua's conference bridge, which mixes locally; mute and hold apply to the whole conference. Call waiting (Decline, Hold & accept, End & accept) is built too. Dialing into an Asterisk ConfBridge room is an ordinary call and needs the dialplan on the PBX |
 | Conference factory URI / audio-video factory URI / CCMP server URL | Skip | C | Linphone conference server settings |
 
 ## Network

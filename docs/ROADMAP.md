@@ -8,6 +8,36 @@ call history, voicemail and message-waiting, codec list, recording, early media,
 DTLS-SRTP, ZRTP (including AES-GCM and AES-256, checked against Linphone's library), conference calls and call waiting, the Opus codec, DNS SRV lookups, Linphone-style provisioning, QR setup, `sip:` links and a first-run welcome screen. Android adds the system call screen, a foreground service and
 Bluetooth routing. Verified against a local mock SIP/TLS server, real OpenLDAP and Radicale servers, and a real FreePBX server.
 
+## What is left (2026-11-28)
+
+Everything that is not built yet, in rough order. Items marked *(decision)* need a choice before work starts.
+
+**Features**
+1. **Video calls.** The next big piece: PJSIP rebuilt with video (H.264 through VideoToolbox / MediaCodec, VP8), the camera and its permissions, a video call screen (picture in picture, camera flip, mute video), bandwidth handling, SDP/AVPF settings. Details under "ZRTP, video calls and end-to-end encrypted texts" below.
+2. **BLF and presence.** Busy lamps for extensions (SUBSCRIBE to the dialog and presence events) like Zoiper and Bria, with pickup and park buttons. Not started; many PBXes expect it.
+3. **Android: slide-in page transition.** Tapping a card in Recents or Contacts opens the person's page, and on Android it should be pulled in smoothly from the right, the way iOS does it. Today the page appears without that animation. Both lists, and ideally every page pushed from a list (Chats, the account pages); going back reverses it.
+4. **Conference and call-waiting polish.** A call-waiting beep (iPhone and Android), and splitting one person out of a conference for a private conversation. On iPhone the system's own incoming-call banner can appear next to the in-app one.
+5. **ZRTP extras.** What the main ZRTP library offers beyond the defaults, none of which a normal call needs: SHA-384 and SHA-512, the P-384 and X25519/X448 key exchanges, the word-based verification code, Skein tags and DH2k. Post-quantum key exchanges are not planned (draft-level, and nothing to check them against here).
+6. **End-to-end encrypted texts** *(decision)* and **group chats** *(decision)*: see the sections below.
+
+**Things that need a real phone or server (the tests cover the logic, not these)**
+- Conference audio (nobody has heard a mixed call yet), Opus on a real PBX that has it, DNS SRV against a real server, a call from L1ne to the Linphone app on one Wi-Fi network.
+- Installing the latest beta on both phones (the phones were not connected when the betas were cut).
+- ZRTP between two phones on carrier networks: it needs a PBX that does not bridge the audio itself, or ICE/TURN carried through. That is a server question; see [ZRTP-AND-PBXS.md](ZRTP-AND-PBXS.md).
+- Keep testing against real PBXes, and on real older phones (iOS 15 and 16, 32-bit Android).
+- Apply and test the server-side text-messaging configuration ([PBX-MESSAGING.md](PBX-MESSAGING.md)).
+
+**Cleanup that was looked at and left**
+- SRTP encryption and decryption of one call share a lock, which can add a little jitter.
+- The person's call-history page (iPhone) re-filters the history on every redraw.
+- The rule for "same person" (number matching) exists three times: the call log, the contact book and Recents grouping.
+- The build settings written into PJSIP's config in two scripts (`PJ_DEBUG 0` and the rest); the mute and call-id handling now live in `native/common`.
+- Test-support calls kept in the native layer on purpose: the codec name and "are these calls connected" checks.
+
+**Waiting on accounts and decisions (unchanged)**
+- An Apple Developer Program **organization** account, then a first TestFlight build.
+- Push for iPhone and Android, voicemail notifications and Linphone-server features: see the "LATER" sections below and [PUSH.md](PUSH.md).
+
 ## Next
 - Keep testing against real PBXes, on real older phones (iOS 15 and 16, 32-bit Android).
 - Apply and test the server-side text-messaging configuration ([PBX-MESSAGING.md](PBX-MESSAGING.md)).
