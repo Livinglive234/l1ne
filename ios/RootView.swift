@@ -173,10 +173,9 @@ struct RecentsView: View {
                     HStack(spacing: 14) {
                         Button { detail = PersonTarget(name: n, address: r.peer, accountID: r.accountID) } label: {
                             HStack(spacing: 14) {
-                                avatar(r, name: n)
+                                avatar(r, name: n).overlay(alignment: .bottomTrailing) { PresenceDotFor(address: r.peer) }
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 5) {
-                                        PresenceDotFor(address: r.peer)
                                         Text(g.count > 1 ? "\(n) (\(g.count))" : n).font(.body.weight(.medium))
                                             .foregroundStyle(r.direction == .missed ? Theme.danger : Theme.text).lineLimit(1)
                                         if let s = r.security, !s.isEmpty {         // encrypted; a seal when the code was compared with this person

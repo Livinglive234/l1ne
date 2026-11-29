@@ -105,10 +105,11 @@ fun ContactsScreen(open: (Dest) -> Unit) {
                 items(items, key = { "$letter/${it.id}" }) { c ->
                     SwipeToDelete({ app.contacts.remove(c.id) }) {
                     Row(Modifier.fillMaxWidth().clickable { open(Dest.Person(PersonTarget(c.name, c.address, c.accountID))) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(48.dp, initialsOf(c.name), L1neColors.Brand.copy(alpha = 0.14f)); Spacer(Modifier.width(14.dp))
+                        Box { Avatar(48.dp, initialsOf(c.name), L1neColors.Brand.copy(alpha = 0.14f))
+                            presence[c.address.lowercase()]?.takeIf { it != SipEngine.Presence.UNKNOWN }?.let { PresenceBadge(it, Modifier.align(Alignment.BottomEnd)) } }
+                        Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                presence[c.address.lowercase()]?.takeIf { it != SipEngine.Presence.UNKNOWN }?.let { PresenceDot(it); Spacer(Modifier.width(6.dp)) }
                                 Text(c.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Text(c.address, style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -224,9 +225,13 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
 /** The state names the PBX's status is shown with (the numbers are SipEngine.Presence). */
 private fun presenceLabel(state: Int) = when (state) { SipEngine.Presence.AVAILABLE -> "Available"; SipEngine.Presence.BUSY -> "On a call"; SipEngine.Presence.RINGING -> "Ringing"; SipEngine.Presence.AWAY -> "Away"; SipEngine.Presence.OFFLINE -> "Offline"; else -> "" }
 @Composable
-fun PresenceDot(state: Int) {
+fun PresenceBadge(state: Int, modifier: Modifier = Modifier) {
+    Box(modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape).background(L1neColors.Bg).padding(2.dp)) { PresenceDot(state, Modifier.fillMaxSize()) }
+}
+@Composable
+fun PresenceDot(state: Int, modifier: Modifier = Modifier.size(10.dp)) {
     val color = when (state) { SipEngine.Presence.AVAILABLE -> L1neColors.Brand; SipEngine.Presence.BUSY, SipEngine.Presence.RINGING -> L1neColors.Danger; SipEngine.Presence.AWAY -> androidx.compose.ui.graphics.Color(0xFFE0A030); else -> L1neColors.Muted }
-    Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color).semantics { contentDescription = presenceLabel(state) })
+    Box(modifier.clip(androidx.compose.foundation.shape.CircleShape).background(color).semantics { contentDescription = presenceLabel(state) })
 }
 
 @Composable

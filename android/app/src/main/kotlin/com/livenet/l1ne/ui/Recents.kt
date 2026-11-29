@@ -70,10 +70,11 @@ fun RecentsScreen(open: (Dest) -> Unit) {
                 val name = nameOf(r); val missed = r.direction == Direction.MISSED
                 Row(Modifier.fillMaxWidth().clickable { open(Dest.Person(PersonTarget(name, r.peer, r.accountID))) }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(48.dp, initialsOf(name)); Spacer(Modifier.width(14.dp))
+                    Box { Avatar(48.dp, initialsOf(name))
+                        if (showStatus) presence[r.peer.lowercase()]?.takeIf { it != com.livenet.l1ne.sip.SipEngine.Presence.UNKNOWN }?.let { PresenceBadge(it, Modifier.align(Alignment.BottomEnd)) } }
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (showStatus) presence[r.peer.lowercase()]?.takeIf { it != com.livenet.l1ne.sip.SipEngine.Presence.UNKNOWN }?.let { PresenceDot(it); Spacer(Modifier.width(6.dp)) }
                         Text(if (g.size > 1) "$name (${g.size})" else name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.Medium, color = if (missed) L1neColors.Danger else L1neColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (r.security.isNotEmpty()) { Spacer(Modifier.width(6.dp)); Icon(if (r.security.endsWith("verified")) Icons.Filled.Verified else Icons.Filled.Lock, if (r.security.endsWith("verified")) "Encrypted, code verified" else "Encrypted", Modifier.size(14.dp), tint = L1neColors.Brand) }
                         }

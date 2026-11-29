@@ -56,9 +56,9 @@ struct ContactsView: View {
                                             .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.brand)
                                             .frame(width: 48, height: 48)
                                             .background(Theme.brand.opacity(0.14), in: Circle())
+                                            .overlay(alignment: .bottomTrailing) { if let st = engine.presence[c.address.lowercased()], st != .unknown { PresenceBadge(state: st) } }
                                         VStack(alignment: .leading, spacing: 2) {
                                             HStack(spacing: 6) {
-                                                if let st = engine.presence[c.address.lowercased()], st != .unknown { PresenceDot(state: st) }
                                                 Text(c.name).font(.body.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
                                             }
                                             Text(c.address).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
