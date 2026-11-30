@@ -12,6 +12,9 @@ UnifiedPush endpoint, a hash of a secret, two dates; nothing about calls, people
 - **Android, Google edition** (`-google` APKs, and a Play Store build if there ever is one): the same, for the same reason: only the project holds the Firebase key for this app. It always uses the project's relay.
 - **Android, main APK (UnifiedPush, no Google code)**: this one needs no key of the project's, so an account can name a relay of its own (Account settings, Push) and it will work with this relay or any other that speaks the interface below.
 
+A note on the word "relay": it always means a server running this program (or one built to the same interface below), the thing a PBX hook calls. It is **not** ntfy. ntfy (or another UnifiedPush app) is the separate push app on the phone and its server; the relay delivers the wake-up *into* it, at the
+address the phone registered. You cannot enter an ntfy address as a relay.
+
 So this relay is for: people who build **their own copy of the apps** (with their own Apple push key or Firebase project, and their own relay address: `l1ne.relay` for Android, `L1neDefaultRelay` for iOS), and people on the UnifiedPush Android build who want
 their own. Running it does not give the official iPhone or Google apps a second relay to choose from.
 
