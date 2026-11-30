@@ -13,6 +13,8 @@ class L1neApplication : Application() {
     lateinit var messages: com.livenet.l1ne.data.MessageStore
     lateinit var directories: com.livenet.l1ne.data.DirectoryStore
     lateinit var dirSync: com.livenet.l1ne.data.DirectorySync
+    /** For work that must finish even when the screen that started it closes (a dialog's own scope is cancelled with it): the first contact sync after a setup code is scanned. */
+    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     lateinit var telecom: com.livenet.l1ne.sip.CallTelecom
     /** A sip: link opened from another app: the Keypad tab shows it, ready to call. It never dials by itself. */
     /** A setup link (https, l1ne-config: or linphone-config:) opened from another app: L1ne shows what it contains and asks before adding anything. */

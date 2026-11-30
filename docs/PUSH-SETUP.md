@@ -5,7 +5,7 @@ Read [PUSH.md](PUSH.md) for what push is and what the relay keeps. This page is 
 | Setup | You run | Status of these instructions |
 |---|---|---|
 | **1. No push** | nothing | Complete. |
-| **2. PBX hook** (the usual one) | one hook on your PBX | Asterisk and FreePBX: a written sketch, **never run on a real PBX**. Other PBX software: not written yet (roadmap). |
+| **2. PBX hook** (the usual one) | one hook on your PBX | Asterisk and FreePBX: the call hook has **worked on a real FreePBX** (one real call woke an Android phone through Google's push); the message, voicemail and missed-call hooks are sketches not yet run. Other PBX software: not written yet (roadmap). |
 | **3. Your own proxy** | a SIP proxy that calls the relay | An outline only; **nothing here has been tried**. |
 
 In every setup the phone's side is the same two switches: **Settings, Push** (for the whole app, on by default) and the account's own **Wake this phone for calls** (off until you switch it on, or until a PBX setup code that carries a key switches it on for you).
@@ -44,6 +44,6 @@ Flexisip has its own push system and does not use this relay; it is not a drop-i
 
 ## What is not covered yet
 
-- A tested hook for any PBX (the Asterisk sketch has never run on a real one) and ready examples for the other PBX software.
+- Tested message, voicemail and missed-call hooks (the call hook has run on a real FreePBX) and ready examples for the other PBX software.
 - A working proxy configuration for setup 3.
 - A setup script for running your own relay: [RELAY-SETUP.md](RELAY-SETUP.md) is the manual version, and the official apps use the project's relay anyway.

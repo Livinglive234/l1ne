@@ -580,7 +580,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         // When Telecom has the call it owns the audio mode, and only then does Android apply the speaker / earpiece / Bluetooth choice made through it:
         // setting the mode here too (as an app that has no Telecom must) makes this app the owner, and every route change is silently ignored.
         val telecomOwns = telecom?.connections?.isNotEmpty() == true || _calls.value.any { it.id in telecomKnown }
-        if (need) { if (!telecomOwns) audio.mode = AudioManager.MODE_IN_COMMUNICATION; Native.nSound(true) } else { Native.nSound(false); if (!telecomOwns) { audio.mode = AudioManager.MODE_NORMAL; audio.isSpeakerphoneOn = false }; KeepAliveService.start(app) }
+        if (need) { if (!telecomOwns) audio.mode = AudioManager.MODE_IN_COMMUNICATION; Native.nSound(true) } else { Native.nSound(false); if (!telecomOwns) { audio.mode = AudioManager.MODE_NORMAL; audio.isSpeakerphoneOn = false }; KeepAliveService.update(app) }
     }
     /** Audio output: through Telecom when it owns the call (so Bluetooth and headsets work), else the plain speaker switch. */
     fun setRoute(route: Int) { if (telecom?.connections?.isNotEmpty() == true) telecom!!.setRoute(route) else audio.isSpeakerphoneOn = route == android.telecom.CallAudioState.ROUTE_SPEAKER }

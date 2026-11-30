@@ -2,6 +2,8 @@ package com.livenet.l1ne
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.test.rule.GrantPermissionRule
 import com.livenet.l1ne.core.Account
 import com.livenet.l1ne.core.Media
@@ -635,6 +637,35 @@ class WireTest {
         assertEquals("message", com.livenet.l1ne.push.Push.eventOf("""{"call_id":"x","event":"message"}""".toByteArray())); assertEquals("call", com.livenet.l1ne.push.Push.eventOf("not json".toByteArray()))
         assertEquals("call", com.livenet.l1ne.push.Push.eventOf("""{"event":"gossip"}""".toByteArray())); assertEquals("voicemail", com.livenet.l1ne.push.Push.eventOf(mapOf("event" to "voicemail")))
         assertEquals("call", com.livenet.l1ne.push.Push.eventOf("""{"call_id":"x"}""".toByteArray()), "an older relay's message is a call")
+    }
+    // The first contact sync after a setup code is scanned is started from the setup dialog, which closes straight away. It must not be cancelled with the dialog (the contacts arrived only at the next launch).
+    @Test fun aContactSyncStartedFromADialogSurvivesTheDialogClosing() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication
+        val link = com.livenet.l1ne.data.DirectorySource(kind = com.livenet.l1ne.data.DirKind.VCARD_LINK, name = "scan test", url = "https://127.0.0.1:9/none.vcf", interval = com.livenet.l1ne.data.SyncInterval.ON_OPEN)
+        main { app.directories.save(link, null) }
+        try {
+            main { val dialog = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate + kotlinx.coroutines.Job()); dialog.launch { app.appScope.launch { app.dirSync.sync(link.id) } }; dialog.cancel() }       // what the dialog does: start it, close
+            waitFor("the sync to finish") { app.directories.sources.value.firstOrNull { it.id == link.id }?.lastResult != null }
+            val result = app.directories.sources.value.first { it.id == link.id }.lastResult ?: ""
+            assertTrue(result.startsWith("Failed") && !result.contains("cancel", true), "it ran to its own end (the link is unreachable here), not cancelled: $result")
+        } finally { main { app.directories.remove(link.id) } }
+    }
+    // "Keep L1ne connected" off: the connection service runs only for a call or the few seconds after a push wake-up, and is gone after. It used to be started again after every call and stayed on.
+    @Test fun theConnectionServiceDoesNotComeBackByItselfWhenTheSettingIsOff() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext; val app = ctx.applicationContext as com.livenet.l1ne.L1neApplication
+        val wasOn = settings.keepAlive; main { settings.keepAlive = false; com.livenet.l1ne.sip.KeepAliveService.wakeUntil = 0; com.livenet.l1ne.sip.KeepAliveService.update(app) }
+        try {
+            waitFor("the service to be off") { !com.livenet.l1ne.sip.KeepAliveService.running }
+            val push = app.push; main { push.onWake("message") }
+            waitFor("the service to run for the wake-up") { com.livenet.l1ne.sip.KeepAliveService.running }
+            main { com.livenet.l1ne.sip.KeepAliveService.wakeUntil = 0; com.livenet.l1ne.sip.KeepAliveService.update(app) }
+            waitFor("the service to stop when the wake-up window is over") { !com.livenet.l1ne.sip.KeepAliveService.running }
+            // a call: it runs during it and is gone after it
+            val a = registered(account("7100")); dial(a, "1001"); waitFor("the call to be answered") { engine.calls.value.firstOrNull()?.active == true }
+            waitFor("the service to run during the call") { com.livenet.l1ne.sip.KeepAliveService.running }
+            main { engine.hangupAll() }; waitFor("the call to end") { engine.calls.value.isEmpty() }
+            waitFor("the service to be gone after the call (the setting is off)") { !com.livenet.l1ne.sip.KeepAliveService.running }
+        } finally { main { settings.keepAlive = wasOn; com.livenet.l1ne.sip.KeepAliveService.update(app) } }
     }
     @Test fun aTextIsReceived() { registered(account("7100")); val before = messages.conversations.value.sumOf { it.messages.size }; http("/text?user=7100&text=ping%20from%20the%20pbx"); waitFor("the text") { messages.conversations.value.sumOf { it.messages.size } > before } }
     @Test fun messageWaitingShowsNewVoicemail() { val a = registered(account("7100")); waitServer("SUBSCRIBE message-summary"); waitFor("3 new") { engine.voicemail.value[a.id] == 3 } }

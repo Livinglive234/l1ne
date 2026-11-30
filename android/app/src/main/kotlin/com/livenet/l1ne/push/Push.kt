@@ -156,11 +156,13 @@ class Push(private val app: L1neApplication) {
             app.engine.start()
             app.engine.refreshRegistrations()
             if (event == "missed" && app.settings.notifyMissed && !app.inForeground) com.livenet.l1ne.sip.Alerts.missed(app, null)         // all the PBX said: no caller, no number
+            val window = if (event == "call") 40_000L else 25_000L
+            KeepAliveService.wakeUntil = System.currentTimeMillis() + window
             KeepAliveService.start(app)                          // keeps the process (and the registration) up while the call rings, or while the message or the voicemail notice arrives
             main.postDelayed({
-                if (app.engine.calls.value.isEmpty() && !app.settings.keepAlive) KeepAliveService.stop(app)
+                KeepAliveService.update(app)                     // stops it again unless "Keep L1ne connected" is on or a call is live
                 if (lock.isHeld) lock.release()
-            }, if (event == "call") 40_000L else 25_000L)
+            }, window)
         }
     }
 }

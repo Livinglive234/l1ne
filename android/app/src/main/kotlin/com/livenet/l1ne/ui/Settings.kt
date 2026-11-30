@@ -83,7 +83,7 @@ fun SettingsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
                     if (on) {
                         com.livenet.l1ne.sip.KeepAliveService.start(ctx)
                         if (!batteryOk) ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:${ctx.packageName}")))
-                    } else com.livenet.l1ne.sip.KeepAliveService.stop(ctx)
+                    } else com.livenet.l1ne.sip.KeepAliveService.update(ctx)           // off: it stops (unless a call is live)
                 }
                 if (android.os.Build.VERSION.SDK_INT >= 34) {
                     RowDivider()
@@ -489,7 +489,7 @@ fun LinkDialog(initial: String?, autoScan: Boolean = false, onClose: () -> Unit)
                     app.store.save(acc, secretOf(p)); if (first == null) first = acc }       // already registered by the check above
                 if (importContacts && !app.directories.directoryEnabled && r.contactsUrl != null) (first ?: app.store.selected)?.let { acc ->
                     val link = com.livenet.l1ne.data.DirectorySource(kind = com.livenet.l1ne.data.DirKind.VCARD_LINK, name = "PBX contacts", url = r.contactsUrl!!, interval = com.livenet.l1ne.data.SyncInterval.ON_OPEN, accountID = acc.id)
-                    app.directories.save(link, null); scope.launch { app.dirSync.sync(link.id) } }
+                    app.directories.save(link, null); app.appScope.launch { app.dirSync.sync(link.id) } }         // not the dialog's scope: it is cancelled the moment the dialog closes, and the contacts would only arrive at the next launch
                 onClose()
             }
         }) { Text(if (checking) "Checking with the PBX…" else "Add") } }, dismissButton = { TextButton(onClose) { Text("Cancel") } })

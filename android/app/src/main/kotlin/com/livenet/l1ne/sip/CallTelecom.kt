@@ -227,12 +227,12 @@ object CallNotifications {
 
     /** (androidx's CallStyle, not the framework's: android.app.Notification.CallStyle only exists from Android 12 and crashed every call on older phones.)
      *  The persistent notification of the service: "Connected" while idle, the call and a Hang up button during one. */
-    fun service(ctx: Context, callName: String?, callId: Int?): Notification {
+    fun service(ctx: Context, callName: String?, callId: Int?, always: Boolean = true): Notification {
         val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = androidx.core.app.NotificationCompat.Builder(ctx, SERVICE).setSmallIcon(R.drawable.ic_stat_l1ne).setContentIntent(open).setOngoing(true)
         return if (callName != null && callId != null)
             b.setStyle(androidx.core.app.NotificationCompat.CallStyle.forOngoingCall(androidx.core.app.Person.Builder().setName(callName).build(), action(ctx, "hangup", callId))).setCategory(Notification.CATEGORY_CALL).build()
-        else b.setContentTitle("L1ne").setContentText("Connected — you can receive calls").build()
+        else b.setContentTitle("L1ne").setContentText(if (always) "Connected — you can receive calls" else "Waking for a call or a message…").build()          // push: only there for a few seconds
     }
 }
 

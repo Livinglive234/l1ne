@@ -2,9 +2,9 @@
 
 How to set it up: [PUSH-SETUP.md](PUSH-SETUP.md). The relay and the Firebase project: [RELAY-SETUP.md](RELAY-SETUP.md).
 
-**Status.** Built and tested against the mock servers: the relay (`relay/`), Android (UnifiedPush for any phone, FCM in an optional Google edition) and the iPhone side (PushKit and CallKit
-wake-ups, written so it only needs the Apple account to go live). Not yet run against a real Apple or Google push service, a real distributor on a deGoogled phone, or a real PBX: see "What
-is left to check" at the end.
+**Status.** Built and tested against mock servers: the relay (`relay/`), Android (UnifiedPush for any phone, FCM in an optional Google edition) and the iPhone side (PushKit and CallKit wake-ups, written so it only needs the Apple account to go live).
+**Proven end to end on Android with Google's push:** on a real phone, a real call through a real FreePBX, with the PBX hook installed by the PBX's manager, woke the Google edition through FCM and your relay, rang, and was answered and connected (2026-11-30).
+Also tested with the real ntfy app and ntfy.sh on an emulator without Google services. Not yet run: a real Apple push (needs the Apple account), a UnifiedPush distributor on a physical phone, and the message, voicemail and missed-call hooks on a real PBX: see "What is left to check" at the end.
 
 The data rules below were fixed before any code was written, and the relay keeps them (its tests check them).
 
@@ -218,7 +218,7 @@ Settings, Push; an account with push on registered with the relay under the endp
 
 ## What is left to check
 
-- A real APNs push (needs the account), a real FCM push (needs the Firebase project), and a UnifiedPush distributor on a physical phone without Google: Android lets an app start a call from the background only in
+- A real APNs push (needs the account), and a UnifiedPush distributor on a physical phone without Google (a real FCM push has now worked): Android lets an app start a call from the background only in
   some situations, and distributors usually need to be exempt from battery optimization. The connector library raises its service to the foreground for the wake-up; whether that is enough on every phone is the question.
-- The PBX snippet above against a real Asterisk or FreePBX.
+- The message, voicemail and missed-call hooks on a real PBX (the call hook has worked on a real FreePBX).
 - Which proxy to recommend for the own-proxy setup.
