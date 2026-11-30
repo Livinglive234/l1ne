@@ -1,5 +1,7 @@
 # Push
 
+How to set it up: [PUSH-SETUP.md](PUSH-SETUP.md). The relay and the Firebase project: [RELAY-SETUP.md](RELAY-SETUP.md).
+
 **Status.** Built and tested against the mock servers: the relay (`relay/`), Android (UnifiedPush for any phone, FCM in an optional Google edition) and the iPhone side (PushKit and CallKit
 wake-ups, written so it only needs the Apple account to go live). Not yet run against a real Apple or Google push service, a real distributor on a deGoogled phone, or a real PBX: see "What
 is left to check" at the end.
@@ -191,6 +193,8 @@ exten => _X.,1,Set(CURLOPT(httpheader)=Authorization: Bearer YOUR-SECRET)
 ```
 
 ## Your own proxy
+
+(How to set up each of the three setups: [PUSH-SETUP.md](PUSH-SETUP.md).)
 
 A proxy that keeps the phone's registration alive (Kamailio, Flexisip) calls the same wake-up address when an INVITE arrives for a phone that is asleep. Which proxy to recommend, and how it keeps registrations
 alive towards servers that restrict source addresses, is still open (see ROADMAP).
