@@ -434,6 +434,23 @@ final class WireTests: XCTestCase {
         try waitServer("RELAY delete \(id2)"); try waitFor("the push id to go") { self.accounts.account(a.id)?.pushId == "" }
         XCTAssertNil(push.wakeInfo(accounts.account(a.id)!))
     }
+    // The PBX push key: the id and the secret are worked out from the key and the extension (the PBX's one hook computes the same), so nothing is copied per extension.
+    func testPushWithThePbxKeyRegistersTheDerivedIdAndSecret() throws {
+        let push = PushManager.shared, relay = "http://\(host):8099/relay", t1 = String(repeating: "ab", count: 32), t2 = String(repeating: "cd", count: 32), key = "pbx-push-key-0123456789abcdef"
+        push.onToken(""); _ = http("/relay-forget"); _ = http("/clear")
+        let a = account("7100") { $0.pushMode = .key; $0.pushRelay = relay }
+        Keychain.set("short", for: a.id.uuidString + ".pushkey"); push.onToken(t1)
+        try waitFor("the status to ask for a proper key") { push.status[a.id]?.contains("PBX push key") == true }
+        Keychain.set(key, for: a.id.uuidString + ".pushkey"); push.sync()
+        let id = PushKey.pushId(key, extension: "7100")
+        try waitServer("RELAY register-chosen \(id) platform=apns token=\(t1) (new)")
+        XCTAssertEqual(id, "3221b074d0777cf1e8d75c107dd58845cbbea58f", "the id the PBX hook will compute for extension 7100")
+        try waitFor("the account to hold the derived id") { self.accounts.account(a.id)?.pushId == id }
+        try waitFor("the status to say registered") { push.status[a.id]?.hasPrefix("Registered") == true }
+        push.onToken(t2); try waitServer("RELAY register-chosen \(id) platform=apns token=\(t2) (again)")
+        var cur = accounts.account(a.id)!; cur.pushMode = .none; accounts.save(cur, secret: nil)
+        try waitServer("RELAY delete \(id)"); try waitFor("the push id to go") { self.accounts.account(a.id)?.pushId == "" }
+    }
     // a relay address that would send the secret in the clear is not used (the test build allows plain http only for a private address, so a public one proves the rule)
     func testPushRefusesARelayThatIsNotSecure() throws {
         let push = PushManager.shared; push.onToken(""); _ = http("/clear")

@@ -22,6 +22,13 @@ final class PushTests: XCTestCase {
         a.pushRelay = "http://127.0.0.1:8099/relay"; XCTAssertEqual(RelayURL.relay(for: a), "http://127.0.0.1:8099/relay", "a debug build: the tests point it at this computer")
         a.pushRelay = "http://push.example.org"; XCTAssertNil(RelayURL.relay(for: a), "what is typed and not usable is not silently replaced")
     }
+    func testTheIdAndSecretOfAnExtensionAreDerivedFromThePbxKey() {
+        let k = "pbx-push-key-0123456789abcdef"            // the same vectors are checked in Kotlin, Python and the dialplan snippet
+        XCTAssertEqual(PushKey.pushId(k, extension: "7100"), "3221b074d0777cf1e8d75c107dd58845cbbea58f"); XCTAssertEqual(PushKey.secret(k, extension: "7100"), "ea8209b49a1e942a5d143f47379b68519614612a")
+        XCTAssertEqual(PushKey.pushId(k, extension: "1001"), "84d7837748758ee770cf78c2911cad49fa8f62b9"); XCTAssertEqual(PushKey.secret(k, extension: "1001"), "992078fd1babc3235fe32508ce531a21f1185ded")
+        XCTAssertEqual(PushKey.pushId(k, extension: "7100"), PushKey.pushId("  \(k) ", extension: " 7100 "), "spaces around the key or the extension do not matter")
+        XCTAssertFalse(PushKey.usable("short")); XCTAssertTrue(PushKey.usable(k))
+    }
     func testTheWakeAddressIsTheRelayPlusThePushId() { XCTAssertEqual(RelayURL.wake("https://push.example.org/", "abc"), "https://push.example.org/v1/wake/abc") }
 
     func testAnAccountHasNoPushUntilItIsTurnedOnAndOldSavedAccountsLoad() throws {

@@ -6,6 +6,7 @@ struct AccountEditor: View {
     @EnvironmentObject var engine: SIPEngine
     @EnvironmentObject var store: AccountStore
     @ObservedObject private var push = PushManager.shared
+    @State private var pushKey = ""
     @Environment(\.dismiss) private var dismiss
     @State var account: Account
     /// For a new account: hand it to the welcome screen's login check instead of saving it directly (an account the PBX won't register is never kept).
@@ -230,18 +231,21 @@ struct AccountEditor: View {
             Section {
                 Picker("Push", selection: $account.pushMode) {
                     Text("None").tag(Account.PushMode.none)
+                    Text("PBX push key").tag(Account.PushMode.key)
                     Text("PBX webhook").tag(Account.PushMode.webhook)
                     Text("Own proxy").tag(Account.PushMode.proxy)
                 }
                 if account.pushMode != .none {
+                    if account.pushMode == .key { SecureField(Keychain.get(account.id.uuidString + ".pushkey") != nil ? "PBX push key (saved: type to change)" : "PBX push key", text: $pushKey) }
                     if let st = push.status[account.id], !st.isEmpty { Text(st).font(.footnote).foregroundStyle(st.hasPrefix("Registered") ? Theme.brand : Theme.muted) }
-                    if let w = push.wakeInfo(store.account(account.id) ?? account) {
+                    if account.pushMode != .key, let w = push.wakeInfo(store.account(account.id) ?? account) {
                         Button("Copy the wake-up address") { UIPasteboard.general.string = w.url }
                         Button("Copy the secret") { UIPasteboard.general.string = w.secret }
                     }
                 }
             } header: { Text("Push") } footer: {
-                Text(account.pushMode == .none
+                Text(account.pushMode == .key ? "The easy way: your PBX has one push key and one hook for every extension (the setup is in docs/PUSH.md). Enter the key here once; this iPhone's wake-up address and secret are worked out from it and the extension number, so nothing is copied per extension. The relay never sees the key or the extension."
+                     : account.pushMode == .none
                      ? "Off. Calls only arrive while L1ne is open. With push, a locked iPhone is woken for a call. It needs a push relay."
                      : (account.pushMode == .webhook ? "Your PBX calls the wake-up address when a call arrives for this account (the snippet is in docs/PUSH.md), sending the secret as a Bearer token. " : "Your own proxy calls the wake-up address when a call arrives, with the secret as a Bearer token. ")
                      + "Calls wake this iPhone through \(RelayURL.defaultRelay.replacingOccurrences(of: "https://", with: "")), the only server that can push to this app. It only ever sees a push token and a random call id: no caller, no number, no server name. Turning push off removes this account from the relay at once.")
@@ -259,6 +263,7 @@ struct AccountEditor: View {
         if isNew { account.finishNewAccount() }
         if let cur = store.account(account.id) { account.pushId = cur.pushId }         // the relay's id for this account is not the editor's to change (it was set after the editor opened)
         if isNew, let onSubmit { onSubmit(account, secret); dismiss(); return }
+        if !pushKey.trimmingCharacters(in: .whitespaces).isEmpty { Keychain.set(pushKey.trimmingCharacters(in: .whitespaces), for: account.id.uuidString + ".pushkey") }         // before the save: the save starts the registration, which reads it
         store.save(account, secret: secret.isEmpty ? nil : secret, turnSecret: turnSecret.isEmpty ? nil : turnSecret)
         engine.register(account, secret: store.secret(account.id))
         dismiss()

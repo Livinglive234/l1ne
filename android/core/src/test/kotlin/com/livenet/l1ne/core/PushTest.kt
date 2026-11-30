@@ -28,4 +28,12 @@ class PushTest {
         assertEquals(PushMode.WEBHOOK, PushMode.of("webhook")); assertEquals(PushMode.PROXY, PushMode.of("proxy")); assertEquals(PushMode.NONE, PushMode.of(null)); assertEquals(PushMode.NONE, PushMode.of("x"))
         assertTrue(Account().pushMode == PushMode.NONE && Account().pushRelay.isEmpty() && Account().pushId.isEmpty(), "a new account has no push")
     }
+    @Test fun theIdAndSecretOfAnExtensionAreDerivedFromThePbxKey() {
+        val k = "pbx-push-key-0123456789abcdef"            // the same vectors are checked in Python (the relay test), Swift and the dialplan snippet
+        assertEquals("3221b074d0777cf1e8d75c107dd58845cbbea58f", PushKey.pushId(k, "7100")); assertEquals("ea8209b49a1e942a5d143f47379b68519614612a", PushKey.secret(k, "7100"))
+        assertEquals("84d7837748758ee770cf78c2911cad49fa8f62b9", PushKey.pushId(k, "1001")); assertEquals("992078fd1babc3235fe32508ce531a21f1185ded", PushKey.secret(k, "1001"))
+        assertEquals(PushKey.pushId(k, "7100"), PushKey.pushId("  $k ", " 7100 "), "spaces around the key or the extension do not matter")
+        assertTrue(PushKey.pushId(k, "7100") != PushKey.secret(k, "7100") && PushKey.pushId(k, "7100") != PushKey.pushId(k, "7101"))
+    }
+    @Test fun aShortKeyIsNotUsable() { assertTrue(!PushKey.usable("short") && !PushKey.usable("   a b c   ") && PushKey.usable("pbx-push-key-0123456789abcdef")) }
 }

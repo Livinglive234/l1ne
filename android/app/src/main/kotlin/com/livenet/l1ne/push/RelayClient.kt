@@ -15,7 +15,8 @@ object RelayClient {
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).followRedirects(false).build()
     private val json = "application/json".toMediaType()
 
-    private fun body(platform: String, token: String, sandbox: Boolean = false) = JSONObject().put("platform", platform).put("token", token).put("sandbox", sandbox).toString().toRequestBody(json)
+    private fun body(platform: String, token: String, sandbox: Boolean = false, id: String? = null, secret: String? = null) =
+        JSONObject().put("platform", platform).put("token", token).put("sandbox", sandbox).apply { if (id != null) put("push_id", id); if (secret != null) put("secret", secret) }.toString().toRequestBody(json)
 
     private fun run(req: Request): JSONObject {
         val resp = try { http.newCall(req).execute() } catch (e: java.io.IOException) { throw Failure(false, "The relay could not be reached.") }
@@ -31,6 +32,10 @@ object RelayClient {
     fun register(relay: String, platform: String, token: String): Registered {
         val j = run(Request.Builder().url("$relay/v1/devices").post(body(platform, token)).build())
         return Registered(j.getString("push_id"), j.getString("secret"))
+    }
+    /** The phone's own id and secret (derived from the PBX push key). The same id and secret again just update the token. */
+    fun registerChosen(relay: String, platform: String, token: String, id: String, secret: String) {
+        run(Request.Builder().url("$relay/v1/devices").post(body(platform, token, false, id, secret)).build())
     }
     /** The phone's token or endpoint changed. A [Failure] with gone = true means the relay no longer knows this record (register again). */
     fun update(relay: String, pushId: String, secret: String, platform: String, token: String) {

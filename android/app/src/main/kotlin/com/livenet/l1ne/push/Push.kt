@@ -90,6 +90,7 @@ class Push(private val app: L1neApplication) {
         val addr = address
         if (addr.isEmpty()) { say(a.id, if (transport == PushTransport.UNIFIEDPUSH) "Install a push app (such as ntfy) and choose it in Settings, Push." else "Waiting for Google to give this phone a push address."); return }
         val known = prefs.getString("sent.${a.id}", "")
+        if (a.pushMode == PushMode.KEY) { syncDerived(a, relay, addr, secret, known ?: ""); return }
         try {
             if (a.pushId.isEmpty() || secret.isEmpty()) {
                 val r = RelayClient.register(relay, transport.relayPlatform, addr)
@@ -100,6 +101,21 @@ class Push(private val app: L1neApplication) {
                 catch (f: RelayClient.Failure) { if (!f.gone) throw f; forget(a); syncOne(app.store.account(a.id) ?: return); return }      // the relay lost it (purged after 60 days): a new record
             }
             say(a.id, "Registered. A call can wake this phone.")
+        } catch (f: RelayClient.Failure) { say(a.id, f.text) }
+    }
+    /** The PBX-key mode: the id and the secret come from the key and the extension, not from the relay. The PBX computes the same two values, so its one hook reaches every extension. */
+    private fun syncDerived(a: Account, relay: String, addr: String, stored: String, known: String) {
+        val key = app.store.secret("pushkey.${a.id}")
+        if (!com.livenet.l1ne.core.PushKey.usable(key)) { say(a.id, "Enter the PBX push key (at least ${com.livenet.l1ne.core.PushKey.MIN_LENGTH} characters)."); return }
+        val id = com.livenet.l1ne.core.PushKey.pushId(key, a.username); val sec = com.livenet.l1ne.core.PushKey.secret(key, a.username)
+        try {
+            if (a.pushId.isNotEmpty() && a.pushId != id && stored.isNotEmpty()) runCatching { RelayClient.delete(relay, a.pushId, stored) }          // the key or the extension changed: the old record goes
+            if (a.pushId != id || stored != sec || known != transport.wire + addr) {
+                RelayClient.registerChosen(relay, transport.relayPlatform, addr, id, sec)
+                app.store.putSecret("push.${a.id}", sec); prefs.edit().putString("sent.${a.id}", transport.wire + addr).apply()
+                app.store.save(app.store.account(a.id)?.copy(pushId = id) ?: return, null)
+            }
+            say(a.id, "Registered. The PBX's push hook can wake this phone.")
         } catch (f: RelayClient.Failure) { say(a.id, f.text) }
     }
     private fun forget(a: Account) {

@@ -132,6 +132,23 @@ async def main():
         spoof = [await reg({"X-Forwarded-For": f"10.9.9.{i}, 198.51.100.7"}) for i in range(5)]; CHECK(429 in spoof, "a client cannot dodge the limit by putting made-up addresses first in X-Forwarded-For")
         await r3.cleanup()
 
+        # --- chosen ids and secrets (derived from the PBX's push key)
+        apns_f.status = 200; apns_f.reason = ""
+        cid, csec = "a" * 40, "b" * 40
+        st, j = await call("POST", "/v1/devices", {"platform": "apns", "token": "12" * 32, "push_id": cid, "secret": csec}); CHECK(st == 201 and j == {"push_id": cid}, "a phone may choose its own push id and secret (the secret is not echoed)")
+        st, _ = await call("POST", f"/v1/wake/{cid}", secret=csec); CHECK(st == 202 and apns_f.got[-1]["path"].endswith("12" * 32), "a wake-up with the chosen secret reaches the chosen token")
+        rows = sqlite3.connect(dbp).execute("select secret_hash from devices where push_id=?", (cid,)).fetchall(); CHECK(csec not in json.dumps(rows), "a chosen secret is stored as a hash too")
+        st, j = await call("POST", "/v1/devices", {"platform": "apns", "token": "34" * 32, "push_id": cid, "secret": csec}); CHECK(st == 200 and store.get(cid)[3] == "34" * 32, "registering the same id and secret again updates the token")
+        st, _ = await call("POST", "/v1/devices", {"platform": "apns", "token": "56" * 32, "push_id": cid, "secret": "c" * 40}); CHECK(st == 409 and store.get(cid)[3] == "34" * 32, "the same id with another secret is refused and changes nothing")
+        for bad in ({"push_id": "short", "secret": csec}, {"push_id": cid, "secret": "short"}, {"push_id": "a" * 40, "secret": "a" * 40}, {"push_id": "x y" * 20, "secret": csec}, {"push_id": cid}):
+            st, _ = await call("POST", "/v1/devices", dict({"platform": "apns", "token": "78" * 32}, **bad)); CHECK(st == 400, "a chosen id or secret that is too short, equal, odd or half missing is refused: %s" % list(bad.keys()))
+
+        # --- the derivation the phones and the PBX hook share (the same vectors are checked in Kotlin and Swift)
+        import hashlib
+        k = "pbx-push-key-0123456789abcdef"; d = lambda label, e: hashlib.sha1(f"{k}:{label}:{e}".encode()).hexdigest()
+        CHECK(d("id", "7100") == "3221b074d0777cf1e8d75c107dd58845cbbea58f" and d("secret", "7100") == "ea8209b49a1e942a5d143f47379b68519614612a" and d("id", "1001") == "84d7837748758ee770cf78c2911cad49fa8f62b9", "the derivation vectors the apps check too")
+        CHECK(R.chosen_ok(d("id", "7100"), d("secret", "7100")), "a derived id and secret are accepted by the relay's rules")
+
         # --- limits
         codes = [(await call("POST", f"/v1/wake/{k_id}", secret=k_secret))[0] for _ in range(8)]; CHECK(codes[:5].count(202) >= 3 and 429 in codes, "wake-ups for one device are rate limited (%s)" % codes)
 

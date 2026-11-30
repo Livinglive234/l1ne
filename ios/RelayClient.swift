@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// What the app accepts as the address of a push relay: https always; plain http only in debug builds and only for an address on your own network (the wake-up secret must not cross a network unprotected).
 enum RelayURL {
@@ -35,6 +36,16 @@ enum RelayURL {
     #endif
 }
 
+/// The PBX push key (docs/PUSH.md, "One hook for the whole PBX"): the push id and the wake-up secret of an extension are SHA-1 of the key, a label and the extension. The PBX dialplan computes the same
+/// values with its own SHA1() function, so it needs no list of extensions, and the relay only ever sees the derived values (never the key, never an extension number).
+enum PushKey {
+    static let minLength = 20            // 20 characters of a random string is more than 100 bits
+    static func usable(_ key: String) -> Bool { key.trimmingCharacters(in: .whitespaces).count >= minLength }
+    private static func sha1(_ s: String) -> String { Insecure.SHA1.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
+    static func pushId(_ key: String, extension e: String) -> String { sha1("\(key.trimmingCharacters(in: .whitespaces)):id:\(e.trimmingCharacters(in: .whitespaces))") }
+    static func secret(_ key: String, extension e: String) -> String { sha1("\(key.trimmingCharacters(in: .whitespaces)):secret:\(e.trimmingCharacters(in: .whitespaces))") }
+}
+
 /// Talks to a push relay (relay/README.md). Nothing here logs an address, a token or a secret.
 enum RelayClient {
     struct Registered { let pushId: String; let secret: String }
@@ -67,6 +78,10 @@ enum RelayClient {
         let j = try await send("POST", relay + "/v1/devices", body: ["platform": platform, "token": token, "sandbox": sandbox])
         guard let id = j["push_id"] as? String, let s = j["secret"] as? String else { throw Failure(gone: false, text: "The relay answered in a way L1ne does not understand.") }
         return Registered(pushId: id, secret: s)
+    }
+    /// The phone's own id and secret (derived from the PBX push key). The same id and secret again just update the token.
+    static func registerChosen(relay: String, platform: String, token: String, sandbox: Bool, id: String, secret: String) async throws {
+        _ = try await send("POST", relay + "/v1/devices", body: ["platform": platform, "token": token, "sandbox": sandbox, "push_id": id, "secret": secret])
     }
     /// The token changed. A Failure with gone = true means the relay no longer knows this record (register again).
     static func update(relay: String, pushId: String, secret: String, platform: String, token: String, sandbox: Bool) async throws {

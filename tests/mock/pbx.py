@@ -260,6 +260,11 @@ def relay_call(method, path, headers, body):
     bearer = headers.get("authorization", "")[7:]
     try: j = json.loads(body) if body else {}
     except ValueError: return 400, '{"error": "bad request"}'
+    if parts[:2] == ["v1", "devices"] and len(parts) == 2 and method == "POST" and j.get("push_id"):          # an id and secret the phone worked out itself
+        pid, sec = j["push_id"], j.get("secret", "")
+        if pid in RELAY["devices"] and RELAY["devices"][pid] != sec: log("RELAY refused", pid); return 409, '{"error": "that push id is taken"}'
+        known = pid in RELAY["devices"]; RELAY["devices"][pid] = sec
+        log("RELAY register-chosen", pid, f"platform={j.get('platform')}", f"token={j.get('token')}", "(again)" if known else "(new)"); return (200 if known else 201), json.dumps({"push_id": pid})
     if parts[:2] == ["v1", "devices"] and len(parts) == 2 and method == "POST":
         RELAY["n"] += 1; pid, secret = f"mock-push-{RELAY['n']}", f"mock-secret-{RELAY['n']}"; RELAY["devices"][pid] = secret
         log("RELAY register", f"platform={j.get('platform')}", f"token={j.get('token')}"); return 201, json.dumps({"push_id": pid, "secret": secret})

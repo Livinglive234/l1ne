@@ -21,7 +21,9 @@ struct Account: Codable, Identifiable, Equatable {
     var authUser = ""                 // blank = same as username
     var contactsURL = ""              // where its contacts were last imported from (manual re-import only)
     /// Push (docs/PUSH.md): how a call reaches this account while L1ne is closed. none by default. webhook: the PBX calls the wake-up address when a call arrives. proxy: your own proxy does.
-    enum PushMode: String, Codable, CaseIterable { case none, webhook, proxy }
+    enum PushMode: String, Codable, CaseIterable { case none, webhook, proxy
+        /// One key for the whole PBX: the wake-up address and secret of every extension are derived from it (PushKey), so the PBX needs one hook, not one per extension.
+        case key }
     var pushMode = PushMode.none
     var pushRelay = ""                // the relay this account is registered with, e.g. https://push.example.org (empty: not chosen yet)
     var pushId = ""                   // the id the relay gave this account; the wake-up address is <relay>/v1/wake/<pushId>. The secret lives in the Keychain
@@ -261,7 +263,7 @@ final class AccountStore: ObservableObject {
         accounts.removeAll { $0.id == id }
         Keychain.delete(id.uuidString)
         Keychain.delete(id.uuidString + ".turn")
-        Keychain.delete(id.uuidString + ".push")
+        Keychain.delete(id.uuidString + ".push"); Keychain.delete(id.uuidString + ".pushkey")
         if selectedID == id { selectedID = accounts.first?.id; UserDefaults.standard.set(selectedID?.uuidString, forKey: selectedKey) }
         persist()
     }

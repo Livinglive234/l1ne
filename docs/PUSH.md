@@ -20,7 +20,7 @@ Chosen when an account is added, changeable in the account editor. Default is **
 | Mode | PBX setup | What LiveNet stores | Who holds the SIP login |
 |---|---|---|---|
 | 1. No push | none | nothing | the phone only |
-| 2. Webhook push | one snippet for the PBX admin | push token + hashed webhook secret | the phone only |
+| 2. PBX push key or webhook | one hook for the whole PBX (push key), or one snippet per extension (webhook) | push token + hashed webhook secret | the phone only |
 | 3. Own proxy | your own proxy calls the wake-up address | nothing but the token (relay) | the user's own proxy |
 | ~~4. Hosted registration proxy~~ | none | the SIP login and call signalling | **Decided against, see below** |
 
@@ -101,7 +101,38 @@ its exact name: a wildcard for `*.livenet.host` does not cover `push.l1ne.livene
 
 The UnifiedPush message is not read: any message is a wake-up. Its content is the relay's call id, over TLS to your distributor's server.
 
-## PBX webhook (mode 2)
+## One hook for the whole PBX (the easy way)
+
+Wiring a webhook per extension does not scale, so the apps can work the wake-up address out themselves. The PBX owner holds **one push key** (a long random string, at least 20 characters, for example `openssl rand -hex 16`).
+For an extension `E` the **push id** is `SHA1(key + ":id:" + E)` and the **secret** is `SHA1(key + ":secret:" + E)`, both as 40 lowercase hex digits. In L1ne the account's Push setting is **PBX push key**: enter the key once and the
+app registers those two values with the relay (the relay accepts an id and secret chosen by the phone: `relay/README.md`). The PBX computes the same two values for whichever extension is being called, so **one generic hook serves every extension**,
+with nothing to copy per extension. The extension is the account's username, as the PBX sees it in the dialplan (`${EXTEN}`).
+
+The relay still sees only the derived values: never the key and never an extension number. Anyone who knows the key can wake any phone on that PBX (a wake-up carries no caller and no content, and is rate limited), so keep it private.
+A leak of one extension's id and secret reveals nothing about the others or the key.
+
+The hook, as an Asterisk dialplan sketch (**not yet run against a real PBX**). It wakes the phone only when the extension has no registered contact (so phones that keep their own registration alive cost nothing),
+then gives it up to 15 seconds to register before the call goes on. Call it with `Gosub(l1ne-push-wake,s,1(${EXTEN}))` ahead of the `Dial()`; in FreePBX put the context in a custom file and the call in a pre-dial hook:
+
+```
+[l1ne-push-wake]
+exten => s,1,Set(EXT=${ARG1})
+ same => n,GotoIf($["${PJSIP_DIAL_CONTACTS(${EXT})}" != ""]?done)               ; already registered: nothing to do
+ same => n,Set(PUSHKEY=YOUR-PBX-PUSH-KEY)
+ same => n,Set(WID=${SHA1(${PUSHKEY}:id:${EXT})})
+ same => n,Set(WSEC=${SHA1(${PUSHKEY}:secret:${EXT})})
+ same => n,Set(CURLOPT(httpheader)=Authorization: Bearer ${WSEC})
+ same => n,Set(WOKE=${CURL(https://push.l1ne.livenet.host/v1/wake/${WID},)})   ; a POST (the second argument is the body)
+ same => n,Set(TRIES=0)
+ same => n,While($[${TRIES} < 15 & "${PJSIP_DIAL_CONTACTS(${EXT})}" = ""])
+ same => n,Wait(1)
+ same => n,Set(TRIES=$[${TRIES} + 1])
+ same => n,EndWhile()
+ same => n(done),Return()
+```
+(An extension that has not set up push is answered `404` by the relay, which does nothing harmful: the call just goes on after the wait.)
+
+## PBX webhook, one extension at a time (mode 2)
 
 The PBX calls `POST <relay>/v1/wake/<push id>` with the header `Authorization: Bearer <secret>` when a call arrives for the extension. Any HTTP client does. For Asterisk and FreePBX this is a dialplan snippet
 that fires the request **before** the `Dial()`, then waits until the contact has registered again (Asterisk fails a dial at once when the contact has expired). This is a sketch, **not yet tried against a real PBX**;

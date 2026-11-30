@@ -33,8 +33,8 @@ class Store:
         self.db.execute("""create table if not exists devices (
             push_id text primary key, secret_hash text not null, platform text not null, token text not null, sandbox integer not null default 0,
             created text not null, last_seen text not null)""")
-    def add(self, platform, token, sandbox):
-        pid, secret = b64u(secrets.token_bytes(16)), b64u(secrets.token_bytes(32))
+    def add(self, platform, token, sandbox, pid=None, secret=None):
+        pid, secret = pid or b64u(secrets.token_bytes(16)), secret or b64u(secrets.token_bytes(32))
         self.db.execute("insert into devices values (?,?,?,?,?,?,?)", (pid, hashlib.sha256(secret.encode()).hexdigest(), platform, token, int(sandbox), today(), today()))
         return pid, secret
     def get(self, pid): return self.db.execute("select push_id, secret_hash, platform, token, sandbox from devices where push_id=?", (pid,)).fetchone()
@@ -48,6 +48,12 @@ class Store:
 
 def secret_ok(row, presented):
     return bool(presented) and hmac.compare_digest(row[1], hashlib.sha256(presented.encode()).hexdigest())
+
+# A phone may choose its own push id and secret instead of taking generated ones: it derives them from a key the PBX owner holds (docs/PUSH.md, "One hook for the whole PBX"), so a PBX
+# can compute the wake-up address of any extension without a list. They must be long enough to be unguessable.
+import re
+CHOSEN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
+def chosen_ok(pid, secret): return bool(CHOSEN.match(pid or "") and CHOSEN.match(secret or "") and pid != secret)
 
 # ---------- the three ways to reach a phone ----------
 class Gone(Exception): """The provider says this token or endpoint is no longer valid: the record is deleted."""
@@ -176,6 +182,14 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
         except Exception: return web.json_response({"error": "bad request"}, status=400)
         p = parse(j) if isinstance(j, dict) else None
         if not p: return web.json_response({"error": "bad platform, token or endpoint, or that platform is not set up on this relay"}, status=400)
+        want_id, want_secret = j.get("push_id"), j.get("secret")
+        if want_id is not None or want_secret is not None:                     # chosen by the phone (derived from the PBX's push key)
+            if not chosen_ok(want_id, want_secret): return web.json_response({"error": "a chosen push id and secret must each be 32 to 128 letters, digits, - or _, and different"}, status=400)
+            row = store.get(want_id)
+            if row:                                                            # the same phone again (a new token): it must prove it holds the secret
+                if not secret_ok(row, want_secret): return web.json_response({"error": "that push id is taken"}, status=409)
+                store.update(want_id, *p); return web.json_response({"push_id": want_id}, status=200)
+            store.add(*p, pid=want_id, secret=want_secret); return web.json_response({"push_id": want_id}, status=201)
         pid, secret = store.add(*p)
         return web.json_response({"push_id": pid, "secret": secret}, status=201)
 

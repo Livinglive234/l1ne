@@ -246,6 +246,27 @@ class WireTest {
         waitServer("RELAY delete $id2"); waitFor("the push id to go") { accounts.account(a.id)?.pushId == "" }
         assertEquals(null, push.wakeInfo(accounts.account(a.id)!!), "no wake-up address once push is off")
     }
+    // The PBX push key: the id and the secret are worked out from the key and the extension (the PBX's one hook computes the same), so nothing is copied per extension.
+    @Test fun pushWithThePbxKeyRegistersTheDerivedIdAndSecret() {
+        val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
+        val relay = "http://$host:8099/relay"; val ep = "https://ntfy.example.org/up/keyed"; val key = "pbx-push-key-0123456789abcdef"
+        main { push.onUnregistered() }; http("/relay-forget"); http("/clear")
+        val a0 = draft("7100", Transport.TCP, Media.NONE) { it.copy(pushMode = com.livenet.l1ne.core.PushMode.KEY, pushRelay = relay) }
+        accounts.putSecret("pushkey.${a0.id}", "short"); accounts.save(a0, "secret"); made += a0
+        main { push.onAddress(ep) }
+        waitFor("the status to ask for a proper key") { push.status.value[a0.id]?.contains("PBX push key") == true }
+        accounts.putSecret("pushkey.${a0.id}", key); main { push.sync() }
+        val id = com.livenet.l1ne.core.PushKey.pushId(key, "7100")
+        waitServer("RELAY register-chosen $id platform=unifiedpush token=$ep (new)")
+        assertEquals("3221b074d0777cf1e8d75c107dd58845cbbea58f", id, "the id the PBX hook will compute for extension 7100")
+        waitFor("the account to hold the derived id") { accounts.account(a0.id)?.pushId == id }
+        waitFor("the status to say registered") { push.status.value[a0.id]?.startsWith("Registered") == true }
+        // a new push address: the same id and secret again, the token updated
+        main { push.onAddress("https://ntfy.example.org/up/keyed2") }; waitServer("RELAY register-chosen $id platform=unifiedpush token=https://ntfy.example.org/up/keyed2 (again)")
+        // turning it off removes the record (the relay says delete with the derived secret)
+        main { accounts.save(accounts.account(a0.id)!!.copy(pushMode = com.livenet.l1ne.core.PushMode.NONE), null); push.sync() }
+        waitServer("RELAY delete $id"); waitFor("the push id to go") { accounts.account(a0.id)?.pushId == "" }
+    }
     // a relay address that would send the secret in the clear is not used
     @Test fun pushRefusesARelayThatIsNotSecure() {
         val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push

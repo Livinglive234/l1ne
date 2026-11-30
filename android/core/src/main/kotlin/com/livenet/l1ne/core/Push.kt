@@ -2,7 +2,9 @@ package com.livenet.l1ne.core
 
 /** How calls reach an account while the app is closed (docs/PUSH.md). */
 enum class PushMode(val wire: String) {
-    NONE("none"), WEBHOOK("webhook"), PROXY("proxy");
+    NONE("none"), WEBHOOK("webhook"), PROXY("proxy"),
+    /** One key for the whole PBX: the wake-up address and secret of every extension are derived from it (see [PushKey]), so the PBX needs one hook, not one per extension. */
+    KEY("key");
     companion object { fun of(s: String?) = entries.firstOrNull { it.wire == s } ?: NONE }
 }
 
@@ -25,4 +27,14 @@ object RelayUrl {
     }
     /** The address the PBX (or your proxy) calls when a call arrives. */
     fun wakeUrl(relay: String, pushId: String) = "${relay.trimEnd('/')}/v1/wake/$pushId"
+}
+
+/** The PBX push key (docs/PUSH.md, "One hook for the whole PBX"): the push id and the wake-up secret of an extension are SHA-1 of the key, a label and the extension. The PBX dialplan computes the same
+ *  values with its own SHA1() function, so it needs no list of extensions, and the relay only ever sees the derived values (never the key, never an extension number). */
+object PushKey {
+    const val MIN_LENGTH = 20            // 20 characters of a random string is more than 100 bits
+    fun usable(key: String) = key.trim().length >= MIN_LENGTH
+    private fun sha1(s: String) = java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    fun pushId(key: String, extension: String) = sha1("${key.trim()}:id:${extension.trim()}")
+    fun secret(key: String, extension: String) = sha1("${key.trim()}:secret:${extension.trim()}")
 }

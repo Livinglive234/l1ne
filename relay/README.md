@@ -27,6 +27,7 @@ program is careful not to.
 | Request | What it does |
 |---|---|
 | `POST /v1/devices` `{"platform","token","sandbox"}` | The app registers. `token` is the APNs token (hex), the FCM token, or the UnifiedPush endpoint URL. Answers `{"push_id","secret"}`; the secret is shown once. |
+| `POST /v1/devices` with `push_id` and `secret` too | The phone chooses its own id and secret (each 32 to 128 characters of `A-Za-z0-9_-`), derived from a key the PBX owner holds, so one PBX hook can compute any extension's wake-up address. `201` for a new record; `200` and the token updated when the same id and secret register again; `409` when the id exists with another secret. |
 | `PUT /v1/devices/{push_id}` + `Authorization: Bearer <secret>` | The token changed. |
 | `DELETE /v1/devices/{push_id}` + the secret | "Remove this device". Deletes the record at once. |
 | `POST /v1/wake/{push_id}` + the secret | A call is arriving. This is what the PBX webhook (or your own proxy) calls. Answers `202 {"call_id"}`; `410` when the push service says the device is gone (the record is deleted); `429` when a device is woken more than 12 times a minute. |

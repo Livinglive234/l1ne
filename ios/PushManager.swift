@@ -84,6 +84,7 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
         guard let relay else { say(a.id, "That is not a usable relay address."); return }
         guard !token.isEmpty else { say(a.id, "Waiting for Apple to give this iPhone a push token."); return }
         let sent = defaults.string(forKey: "push.sent." + a.id.uuidString) ?? ""
+        if a.pushMode == .key { await syncDerived(a, relay: relay, secret: secret, sent: sent); return }
         do {
             if a.pushId.isEmpty || secret.isEmpty {
                 let r = try await RelayClient.register(relay: relay, platform: "apns", token: token, sandbox: sandbox)
@@ -94,6 +95,21 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
                 catch let f as RelayClient.Failure where f.gone { forget(a); if let cur = store.account(a.id) { await syncOne(cur) }; return }      // the relay lost it (purged after 60 days): a new record
             }
             say(a.id, "Registered. A call can wake this iPhone.")
+        } catch let f as RelayClient.Failure { say(a.id, f.text) } catch { say(a.id, "The relay could not be reached.") }
+    }
+    /// The PBX-key mode: the id and the secret come from the key and the extension, not from the relay. The PBX computes the same two values, so its one hook reaches every extension.
+    private func syncDerived(_ a: Account, relay: String, secret stored: String, sent: String) async {
+        let key = Keychain.get(a.id.uuidString + ".pushkey") ?? ""
+        guard PushKey.usable(key) else { say(a.id, "Enter the PBX push key (at least \(PushKey.minLength) characters)."); return }
+        let id = PushKey.pushId(key, extension: a.username), sec = PushKey.secret(key, extension: a.username)
+        do {
+            if !a.pushId.isEmpty, a.pushId != id, !stored.isEmpty { try? await RelayClient.delete(relay: relay, pushId: a.pushId, secret: stored) }          // the key or the extension changed: the old record goes
+            if a.pushId != id || stored != sec || sent != token {
+                try await RelayClient.registerChosen(relay: relay, platform: "apns", token: token, sandbox: sandbox, id: id, secret: sec)
+                Keychain.set(sec, for: a.id.uuidString + ".push"); defaults.set(token, forKey: "push.sent." + a.id.uuidString)
+                if var cur = AccountStore.shared.account(a.id) { cur.pushId = id; AccountStore.shared.save(cur, secret: nil) }
+            }
+            say(a.id, "Registered. The PBX's push hook can wake this iPhone.")
         } catch let f as RelayClient.Failure { say(a.id, f.text) } catch { say(a.id, "The relay could not be reached.") }
     }
     private func forget(_ a: Account) {
