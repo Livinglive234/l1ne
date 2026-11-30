@@ -1,0 +1,6 @@
+# For a server that already runs a web server on ports 80 and 443 (nginx, Apache): no Caddy. The relay listens on this machine's loopback only, and the existing web server
+# passes push.l1ne.livenet.host to it (docs/RELAY-SETUP.md, "Port 80 is already in use").
+#   docker compose -f docker-compose.yml -f docker-compose.existing-proxy.yml up -d --build relay
+services:
+  relay:
+    ports: ["127.0.0.1:8080:8080"]

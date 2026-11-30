@@ -28,6 +28,10 @@ curl https://push.l1ne.livenet.host/v1/health
 ```
 It answers `{"ok": true, "platforms": ["unifiedpush"]}`. UnifiedPush phones already work at this point; `apns` and `fcm` appear as you add their keys below.
 
+**Port 80 is already in use** (`failed to bind host port 0.0.0.0:80`): the VPS already runs a web server. Find it with `sudo ss -ltnp 'sport = :80 or sport = :443'`. If you want to keep it (nginx, Apache), skip Caddy: start only the relay on the loopback address with
+`docker compose -f docker-compose.yml -f docker-compose.existing-proxy.yml up -d --build relay`, add a site for `push.l1ne.livenet.host` that passes everything to `http://127.0.0.1:8080` with **`access_log off`** and
+`proxy_set_header X-Forwarded-For $remote_addr;`, and get its certificate with certbot. If it is something you do not need, stop and disable it and use the normal start above.
+
 **Firewall:** allow only 22, 80 and 443 (`ufw allow 22,80,443/tcp && ufw enable`). The relay itself is not published; only Caddy is.
 
 **Privacy:** there is no access log: the relay writes none and the Caddyfile has no `log` block. Keep it that way if you change the proxy. `docker compose logs` shows only event names ("token-gone", "push-failed").
