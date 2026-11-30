@@ -22,7 +22,9 @@ Everything that is not built yet, in rough order. Items marked *(decision)* need
 6. **A one-command setup script for a self-hosted relay.** Today a self-hoster follows the guide (docs/RELAY-SETUP.md) by hand: install Docker, write the `.env`, start Compose, deal with a busy port 80, get a certificate, back up the database. The script would do it: check the DNS name points at the server, install Docker if missing,
    pick between Caddy and an existing nginx or Apache, create the certificate (including certificates issued elsewhere and copied in), start the relay, check `/v1/health`, schedule the database backup and print the update command. It should also generate the PBX master key on the PBX side and print the matching hook for the PBX software (item 5). Only for people running their own relay: the official iPhone and Google apps use the project's relay (relay/README.md).
    *Also on the roadmap, same area:* a tested working configuration for the "own proxy" setup (Kamailio first; docs/PUSH-SETUP.md has only an outline).
-7. **End-to-end encrypted texts** *(decision)* and **group chats** *(decision)*: see the sections below.
+7. **Accessibility: text sizes.** Make every screen work with the system's larger text settings, **especially large sizes on small phones such as the iPhone 12 mini** (iOS Dynamic Type up to the accessibility sizes) and Android's font scale: no clipped or overlapping text, buttons and rows that grow, the keypad,
+   the call screen (answer, decline, mute, hold, speaker, merge), Recents, Contacts, the account editor and Settings all usable at the largest sizes, and long names and addresses wrapping or truncating sensibly. Check with the simulator at each size and a real small phone; add screen tests at the largest sizes. VoiceOver and TalkBack labels, contrast and a bold-text pass are the natural companions.
+8. **End-to-end encrypted texts** *(decision)* and **group chats** *(decision)*: see the sections below.
 
 **Things that need a real phone or server (the tests cover the logic, not these)**
 - Presence against a real Asterisk or FreePBX (the tests use the mock PBX).

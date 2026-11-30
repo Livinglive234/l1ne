@@ -667,6 +667,15 @@ class WireTest {
             waitFor("the service to be gone after the call (the setting is off)") { !com.livenet.l1ne.sip.KeepAliveService.running }
         } finally { main { settings.keepAlive = wasOn; com.livenet.l1ne.sip.KeepAliveService.update(app) } }
     }
+    // Any text received by an account shows its messaging check as working, for that account only, and keeps it so.
+    @Test fun anyReceivedTextMakesThatAccountsMessagingCheckSucceed() {
+        val a = registered(account("7100")); val b = registered(account("7102"))
+        assertTrue(engine.messagingCheck.value[a.id] != com.livenet.l1ne.sip.SipEngine.MessagingCheck.WORKING, "nothing received yet")
+        http("/text?user=7100&text=hello%20there")
+        waitFor("the check for that account to say it works") { engine.messagingCheck.value[a.id] == com.livenet.l1ne.sip.SipEngine.MessagingCheck.WORKING }
+        assertTrue(engine.messagingCheck.value[b.id] != com.livenet.l1ne.sip.SipEngine.MessagingCheck.WORKING, "the other account is unchanged")
+        assertTrue(engine.messagingNote.value[a.id] == null)
+    }
     @Test fun aTextIsReceived() { registered(account("7100")); val before = messages.conversations.value.sumOf { it.messages.size }; http("/text?user=7100&text=ping%20from%20the%20pbx"); waitFor("the text") { messages.conversations.value.sumOf { it.messages.size } > before } }
     @Test fun messageWaitingShowsNewVoicemail() { val a = registered(account("7100")); waitServer("SUBSCRIBE message-summary"); waitFor("3 new") { engine.voicemail.value[a.id] == 3 } }
 

@@ -487,6 +487,15 @@ final class WireTests: XCTestCase {
         push.onAlertToken(al2); try waitServer("RELAY alert-token token=\(al2)")
         push.onAlertToken(""); _ = a
     }
+    // Any text received by an account shows its messaging check as working, for that account only.
+    func testAnyReceivedTextMakesThatAccountsMessagingCheckSucceed() throws {
+        let a = try registered(account("7100")), b = try registered(account("7102"))
+        XCTAssertNotEqual(engine.messagingCheck[a.id], .working, "nothing received yet")
+        _ = http("/text?user=7100&text=hello%20there")
+        try waitFor("the check for that account to say it works") { self.engine.messagingCheck[a.id] == .working }
+        XCTAssertNotEqual(engine.messagingCheck[b.id], .working, "the other account is unchanged")
+        XCTAssertNil(engine.messagingNote[a.id])
+    }
     // a relay address that would send the secret in the clear is not used (the test build allows plain http only for a private address, so a public one proves the rule)
     func testPushRefusesARelayThatIsNotSecure() throws {
         let push = PushManager.shared; push.onToken(""); _ = http("/clear")

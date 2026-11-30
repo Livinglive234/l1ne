@@ -363,7 +363,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
             when (code) {
                 405, 501, 415 -> { setMessagingNote(account, unsupportedNote(code)); setCheck(account, MessagingCheck.UNKNOWN); probeTokens.remove(account) }
                 in 200..299 -> {}                                        // accepted: now wait to see whether it comes back
-                else -> { probeTokens.remove(account); setCheck(account, MessagingCheck.NOT_DELIVERED) }      // refused (404, 403, ...): not routed
+                else -> { probeTokens.remove(account); setCheck(account, if (hasReceived(account)) MessagingCheck.WORKING else MessagingCheck.NOT_DELIVERED) }      // refused (404, 403, ...): not routed (unless texts have reached this account before)
             }
             return
         }
@@ -379,7 +379,10 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
     }
 
     enum class MessagingCheck { UNKNOWN, CHECKING, WORKING, NOT_DELIVERED }
-    val messagingCheck = MutableStateFlow<Map<String, MessagingCheck>>(emptyMap())
+    /** Accounts that have received a text from someone at some point: texts do reach them, whatever the self-test says. Remembered across launches. */
+    private val receivedPrefs get() = app.getSharedPreferences("messaging_received", Context.MODE_PRIVATE)
+    private fun hasReceived(id: String) = runCatching { receivedPrefs.getBoolean(id, false) }.getOrDefault(false)
+    val messagingCheck = MutableStateFlow<Map<String, MessagingCheck>>(runCatching { receivedPrefs.all.keys.associateWith { MessagingCheck.WORKING } }.getOrDefault(emptyMap()))
     private val probeTokens = HashMap<String, String>()                 // account id -> token
     private fun setCheck(id: String, c: MessagingCheck) { messagingCheck.value = messagingCheck.value + (id to c) }
     /** Sends one hidden test text to the line itself; if the server delivers it back the server routes texts. Manual only: some servers treat a text to an extension as a call. */
@@ -389,7 +392,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         setMessagingNote(accountID, null)
         val tag = nextTag++; probeTags[tag] = accountID
         if (Native.nSendText(pj, "sip:${a.username}@${a.domain}", token, tag) != 0) { probeTags.remove(tag); probeTokens.remove(accountID); setCheck(accountID, MessagingCheck.UNKNOWN); return }
-        main.postDelayed({ if (probeTokens[accountID] == token) { probeTokens.remove(accountID); setCheck(accountID, MessagingCheck.NOT_DELIVERED) } }, 8000)
+        main.postDelayed({ if (probeTokens[accountID] == token) { probeTokens.remove(accountID); setCheck(accountID, if (hasReceived(accountID)) MessagingCheck.WORKING else MessagingCheck.NOT_DELIVERED) } }, 8000)
     }
     data class QualityNumbers(val lossPercent: Double, val jitterMs: Double, val roundTripMs: Double)
     val quality = MutableStateFlow<Map<Int, Int>>(emptyMap())
@@ -530,6 +533,8 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         probeTokens.entries.firstOrNull { it.value == text }?.let { (id, _) -> probeTokens.remove(id); setCheck(id, MessagingCheck.WORKING); setMessagingNote(id, null); return }
         val peer = Regex("sip:([^>;]+)").find(from)?.groupValues?.get(1)?.lowercase() ?: return
         messages?.add(com.livenet.l1ne.data.Message(outgoing = false, text = text, read = false), accId, peer)
+        // a text reached this account: messaging works for it, whatever the self-test said or has not yet said (only this account)
+        runCatching { receivedPrefs.edit().putBoolean(accId, true).apply() }; setCheck(accId, MessagingCheck.WORKING); setMessagingNote(accId, null)
         if (settings.notifyMessages && !isForeground()) Alerts.message(app, accId, peer, contactResolver?.invoke(peer.substringBefore('@'), peer.substringAfter('@', "")) ?: peer.substringBefore('@'), text)
     }
 

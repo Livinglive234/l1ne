@@ -50,7 +50,12 @@ final class SIPEngine: ObservableObject {
         case working                      // the test text came back to us: the server routes texts
         case notDelivered                 // the server took it but never delivered it back
     }
-    @Published var messagingCheck: [UUID: MessagingCheck] = [:]
+    /// Accounts that have received a text from someone at some point: texts do reach them, whatever the self-test says. Remembered across launches.
+    private var receivedTexts: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "messaging.received") ?? [])
+    @Published var messagingCheck: [UUID: MessagingCheck] = {
+        let received = Set(UserDefaults.standard.stringArray(forKey: "messaging.received") ?? [])
+        return Dictionary(uniqueKeysWithValues: received.compactMap { UUID(uuidString: $0) }.map { ($0, MessagingCheck.working) })
+    }()
     private var probeTags: [Int: UUID] = [:]                 // pjsua send tag -> account, for the test text
     private var probeTokens: [UUID: String] = [:]            // account -> the tag carried in the test text
     private static let probePrefix = "L1NE-CHECK:"
@@ -495,7 +500,7 @@ final class SIPEngine: ObservableObject {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard let self, self.probeTokens[id] == token, self.messagingCheck[id] == .checking else { return }
-            self.messagingCheck[id] = .notDelivered
+            self.messagingCheck[id] = self.receivedTexts.contains(id.uuidString) ? .working : .notDelivered
         }
     }
 
@@ -1015,7 +1020,7 @@ final class SIPEngine: ObservableObject {
                 messagingNote[account] = Self.unsupportedNote(code)
                 messagingCheck[account] = .unknown
             case 200..<300: break                                        // accepted: now wait to see whether it comes back
-            default: messagingCheck[account] = .notDelivered             // refused (404, 403, ...): not routed
+            default: messagingCheck[account] = receivedTexts.contains(account.uuidString) ? .working : .notDelivered             // refused (404, 403, ...): not routed (unless texts have reached this account before)
             }
             return
         }
@@ -1048,6 +1053,9 @@ final class SIPEngine: ObservableObject {
         let inner = Self.uriPart(from)
         guard let peer = VCard.sipAddress(inner.components(separatedBy: ">").first ?? inner) else { return }
         MessageStore.shared.add(Message(outgoing: false, text: text, status: .sent, read: false), to: ThreadTarget(accountID: account, peer: peer))
+        // a text reached this account: messaging works for it, whatever the self-test said or has not yet said (only this account)
+        if receivedTexts.insert(account.uuidString).inserted { UserDefaults.standard.set(Array(receivedTexts), forKey: "messaging.received") }
+        messagingCheck[account] = .working; messagingNote[account] = nil
     }
 
     // MARK: helpers
