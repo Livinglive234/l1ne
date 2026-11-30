@@ -33,11 +33,13 @@ class Store:
         self.db.execute("""create table if not exists devices (
             push_id text primary key, secret_hash text not null, platform text not null, token text not null, sandbox integer not null default 0,
             created text not null, last_seen text not null)""")
+        if "alert_token" not in [r[1] for r in self.db.execute("pragma table_info(devices)")]: self.db.execute("alter table devices add column alert_token text")           # the iPhone's ordinary push token, for message, voicemail and missed-call alerts
     def add(self, platform, token, sandbox, pid=None, secret=None):
         pid, secret = pid or b64u(secrets.token_bytes(16)), secret or b64u(secrets.token_bytes(32))
-        self.db.execute("insert into devices values (?,?,?,?,?,?,?)", (pid, hashlib.sha256(secret.encode()).hexdigest(), platform, token, int(sandbox), today(), today()))
+        self.db.execute("insert into devices (push_id, secret_hash, platform, token, sandbox, created, last_seen) values (?,?,?,?,?,?,?)", (pid, hashlib.sha256(secret.encode()).hexdigest(), platform, token, int(sandbox), today(), today()))
         return pid, secret
-    def get(self, pid): return self.db.execute("select push_id, secret_hash, platform, token, sandbox from devices where push_id=?", (pid,)).fetchone()
+    def get(self, pid): return self.db.execute("select push_id, secret_hash, platform, token, sandbox, alert_token from devices where push_id=?", (pid,)).fetchone()
+    def set_alert(self, pid, alert_token): self.db.execute("update devices set alert_token=? where push_id=?", (alert_token or None, pid))
     def touch(self, pid): self.db.execute("update devices set last_seen=? where push_id=?", (today(), pid))
     def update(self, pid, platform, token, sandbox): self.db.execute("update devices set platform=?, token=?, sandbox=?, last_seen=? where push_id=?", (platform, token, int(sandbox), today(), pid))
     def remove(self, pid): self.db.execute("delete from devices where push_id=?", (pid,))
@@ -72,6 +74,9 @@ def endpoint_allowed(url, allow_private):
         return True
     except OSError: return False
 
+EVENTS = ("call", "message", "voicemail", "missed")             # what a wake-up can be for. It carries the kind and nothing else: no sender, no text, no number
+ALERT_TEXT = {"message": "New message", "voicemail": "New voicemail", "missed": "Missed call"}          # the only words an iPhone alert ever shows
+
 class Apns:
     """Apple VoIP push over HTTP/2 with a provider token (ES256, kept 40 minutes: Apple wants it renewed between 20 and 60)."""
     def __init__(self, key_file, key_id, team_id, bundle_id, host="api.push.apple.com", sandbox_host="api.sandbox.push.apple.com", http2=True, scheme="https"):
@@ -84,11 +89,15 @@ class Apns:
         head = b64u(json.dumps({"alg": "ES256", "kid": self.key_id}).encode()); body = b64u(json.dumps({"iss": self.team_id, "iat": int(time.time())}).encode())
         r, s = utils.decode_dss_signature(self.key.sign(f"{head}.{body}".encode(), ec.ECDSA(hashes.SHA256())))
         self._jwt = f"{head}.{body}.{b64u(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"; self._jwt_at = time.time(); return self._jwt
-    async def send(self, token, sandbox, call_id):
+    async def send(self, token, sandbox, call_id, event="call", alert_token=None):
         host = self.sandbox_host if sandbox else self.host
+        if event != "call":              # not a call: Apple allows a VoIP push only for a call, so these are ordinary alerts, with fixed generic words, to the phone's ordinary token
+            if not alert_token: return
+            token, topic, ptype, body = alert_token, self.bundle_id, "alert", {"aps": {"alert": {"title": "L1ne", "body": ALERT_TEXT[event]}, "sound": "default", "thread-id": event}}
+        else: topic, ptype, body = f"{self.bundle_id}.voip", "voip", {"call_id": call_id}
         try:
-            r = await self.client.post(f"{self.scheme}://{host}/3/device/{token}", content=json.dumps({"call_id": call_id}),
-                headers={"authorization": f"bearer {self.token()}", "apns-topic": f"{self.bundle_id}.voip", "apns-push-type": "voip", "apns-priority": "10", "apns-expiration": "0"})
+            r = await self.client.post(f"{self.scheme}://{host}/3/device/{token}", content=json.dumps(body),
+                headers={"authorization": f"bearer {self.token()}", "apns-topic": topic, "apns-push-type": ptype, "apns-priority": "10", "apns-expiration": "0"})
         except httpx.HTTPError: raise Failed("apns unreachable")
         if r.status_code == 200: return
         reason = ""
@@ -115,11 +124,11 @@ class Fcm:
             r.raise_for_status(); j = r.json()
             self._tok, self._tok_until = j["access_token"], time.time() + int(j.get("expires_in", 3600)); return self._tok
         except (httpx.HTTPError, ValueError, KeyError, TypeError): raise Failed("fcm auth")
-    async def send(self, token, sandbox, call_id):
+    async def send(self, token, sandbox, call_id, event="call", alert_token=None):
         tok = await self.access_token()
         try:
             r = await self.client.post(f"{self.api}/v1/projects/{self.sa['project_id']}/messages:send", headers={"authorization": f"Bearer {tok}"},
-                json={"message": {"token": token, "data": {"call_id": call_id}, "android": {"priority": "HIGH", "ttl": "30s"}}})
+                json={"message": {"token": token, "data": {"call_id": call_id, "event": event}, "android": {"priority": "HIGH", "ttl": "30s"}}})
         except httpx.HTTPError: raise Failed("fcm unreachable")
         if r.status_code == 200: return
         if r.status_code == 404 or (r.status_code == 400 and "INVALID_ARGUMENT" in r.text and "token" in r.text.lower()): raise Gone()
@@ -129,9 +138,9 @@ class UnifiedPush:
     """POSTs the wake-up to the endpoint the phone's distributor (ntfy, NextPush, ...) gave the app. Web Push headers ask for immediate delivery."""
     def __init__(self, allow_private=False): self.allow_private = allow_private; self.client = httpx.AsyncClient(timeout=10, follow_redirects=False)
     def enabled(self): return True
-    async def send(self, token, sandbox, call_id):
+    async def send(self, token, sandbox, call_id, event="call", alert_token=None):
         if not endpoint_allowed(token, self.allow_private): raise Gone()
-        try: r = await self.client.post(token, content=json.dumps({"call_id": call_id}), headers={"content-type": "application/json", "urgency": "high", "ttl": "30"})
+        try: r = await self.client.post(token, content=json.dumps({"call_id": call_id, "event": event}), headers={"content-type": "application/json", "urgency": "high", "ttl": "30"})
         except httpx.HTTPError: raise Failed("unifiedpush unreachable")
         if r.status_code < 300: return
         if r.status_code in (404, 410): raise Gone()
@@ -164,6 +173,10 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
     wake_limit, reg_limit = Limiter(wake_per_min), Limiter(register_per_min)
     routes = web.RouteTableDef()
 
+    def alert_of(j):                         # an iPhone's ordinary push token (hex), optional
+        a = j.get("alert_token")
+        return a if isinstance(a, str) and a and len(a) <= 200 and all(c in "0123456789abcdefABCDEF" for c in a) else None
+
     def parse(j):
         platform, token = j.get("platform"), j.get("token")
         if platform not in PLATFORMS or not isinstance(token, str) or not token or len(token) > 2048: return None
@@ -188,9 +201,9 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
             row = store.get(want_id)
             if row:                                                            # the same phone again (a new token): it must prove it holds the secret
                 if not secret_ok(row, want_secret): return web.json_response({"error": "that push id is taken"}, status=409)
-                store.update(want_id, *p); return web.json_response({"push_id": want_id}, status=200)
-            store.add(*p, pid=want_id, secret=want_secret); return web.json_response({"push_id": want_id}, status=201)
-        pid, secret = store.add(*p)
+                store.update(want_id, *p); store.set_alert(want_id, alert_of(j)); return web.json_response({"push_id": want_id}, status=200)
+            store.add(*p, pid=want_id, secret=want_secret); store.set_alert(want_id, alert_of(j)); return web.json_response({"push_id": want_id}, status=201)
+        pid, secret = store.add(*p); store.set_alert(pid, alert_of(j))
         return web.json_response({"push_id": pid, "secret": secret}, status=201)
 
     @routes.put("/v1/devices/{pid}")
@@ -201,7 +214,7 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
         except Exception: return web.json_response({"error": "bad request"}, status=400)
         p = parse(j) if isinstance(j, dict) else None
         if not p: return web.json_response({"error": "bad platform, token or endpoint"}, status=400)
-        store.update(row[0], *p); return web.json_response({"ok": True})
+        store.update(row[0], *p); store.set_alert(row[0], alert_of(j)); return web.json_response({"ok": True})
 
     @routes.delete("/v1/devices/{pid}")
     async def delete(request):
@@ -214,11 +227,17 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
         pid = request.match_info["pid"]; row = store.get(pid)
         if not row or not secret_ok(row, bearer(request)): return web.json_response({"error": "unknown device"}, status=404)       # one answer for a wrong id and a wrong secret
         if not wake_limit.ok(pid): return web.json_response({"error": "too many wake-ups"}, status=429)
-        call_id = str(uuid.uuid4()); _, _, platform, token, sandbox = row
-        try: await senders[platform].send(token, bool(sandbox), call_id)
+        kind = "call"
+        if request.can_read_body:
+            try: j = await request.json()
+            except Exception: j = {}
+            kind = j.get("event", "call") if isinstance(j, dict) else "call"
+            if kind not in EVENTS: return web.json_response({"error": "event must be one of " + ", ".join(EVENTS)}, status=400)
+        call_id = str(uuid.uuid4()); _, _, platform, token, sandbox, alert_token = row
+        try: await senders[platform].send(token, bool(sandbox), call_id, kind, alert_token)
         except Gone: store.remove(pid); event("token-gone"); return web.json_response({"error": "device is gone"}, status=410)
         except Failed: event("push-failed"); return web.json_response({"error": "the push service did not take it"}, status=502)
-        store.touch(pid); return web.json_response({"call_id": call_id}, status=202)
+        store.touch(pid); return web.json_response({"call_id": call_id, "event": kind}, status=202)
 
     app = web.Application(); app.add_routes(routes); return app
 

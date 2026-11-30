@@ -260,6 +260,7 @@ def relay_call(method, path, headers, body):
     bearer = headers.get("authorization", "")[7:]
     try: j = json.loads(body) if body else {}
     except ValueError: return 400, '{"error": "bad request"}'
+    if j.get("alert_token"): log("RELAY alert-token", f"token={j.get('alert_token')}")
     if parts[:2] == ["v1", "devices"] and len(parts) == 2 and method == "POST" and j.get("push_id"):          # an id and secret the phone worked out itself
         pid, sec = j["push_id"], j.get("secret", "")
         if pid in RELAY["devices"] and RELAY["devices"][pid] != sec: log("RELAY refused", pid); return 409, '{"error": "that push id is taken"}'

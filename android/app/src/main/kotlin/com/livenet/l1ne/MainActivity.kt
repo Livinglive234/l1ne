@@ -16,6 +16,13 @@ import com.livenet.l1ne.ui.L1neTheme
 
 class MainActivity : ComponentActivity() {
     private fun handle(intent: android.content.Intent?) {
+        intent?.getStringExtra("l1ne_nav")?.let { n ->          // a tap on a message, voicemail or missed-call notification
+            (application as L1neApplication).pendingNav.value = when (n) {
+                "thread" -> com.livenet.l1ne.sip.Nav.Thread(intent.getStringExtra("l1ne_account") ?: "", intent.getStringExtra("l1ne_peer") ?: "")
+                "voicemail" -> com.livenet.l1ne.sip.Nav.Voicemail
+                else -> com.livenet.l1ne.sip.Nav.Recents
+            }
+        }
         val u = intent?.data ?: return
         val app = application as L1neApplication
         if (u.scheme.equals("sip", true) || u.scheme.equals("sips", true)) app.pendingDial.value = app.dialTarget(u)

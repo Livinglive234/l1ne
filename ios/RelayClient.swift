@@ -73,19 +73,25 @@ enum RelayClient {
         throw Failure(gone: code == 404 || code == 410, text: why.isEmpty ? "The relay answered \(code)." : "The relay says: \(why)")
     }
 
+    private static func bodyOf(_ platform: String, _ token: String, _ sandbox: Bool, _ alertToken: String) -> [String: Any] {
+        var b: [String: Any] = ["platform": platform, "token": token, "sandbox": sandbox]
+        if !alertToken.isEmpty { b["alert_token"] = alertToken }
+        return b
+    }
     /// A new record for this phone and account. platform is "apns".
-    static func register(relay: String, platform: String, token: String, sandbox: Bool) async throws -> Registered {
-        let j = try await send("POST", relay + "/v1/devices", body: ["platform": platform, "token": token, "sandbox": sandbox])
+    static func register(relay: String, platform: String, token: String, sandbox: Bool, alertToken: String = "") async throws -> Registered {
+        let j = try await send("POST", relay + "/v1/devices", body: bodyOf(platform, token, sandbox, alertToken))
         guard let id = j["push_id"] as? String, let s = j["secret"] as? String else { throw Failure(gone: false, text: "The relay answered in a way L1ne does not understand.") }
         return Registered(pushId: id, secret: s)
     }
     /// The phone's own id and secret (derived from the PBX push key). The same id and secret again just update the token.
-    static func registerChosen(relay: String, platform: String, token: String, sandbox: Bool, id: String, secret: String) async throws {
-        _ = try await send("POST", relay + "/v1/devices", body: ["platform": platform, "token": token, "sandbox": sandbox, "push_id": id, "secret": secret])
+    static func registerChosen(relay: String, platform: String, token: String, sandbox: Bool, id: String, secret: String, alertToken: String = "") async throws {
+        var b = bodyOf(platform, token, sandbox, alertToken); b["push_id"] = id; b["secret"] = secret
+        _ = try await send("POST", relay + "/v1/devices", body: b)
     }
     /// The token changed. A Failure with gone = true means the relay no longer knows this record (register again).
-    static func update(relay: String, pushId: String, secret: String, platform: String, token: String, sandbox: Bool) async throws {
-        _ = try await send("PUT", relay + "/v1/devices/" + pushId, secret: secret, body: ["platform": platform, "token": token, "sandbox": sandbox])
+    static func update(relay: String, pushId: String, secret: String, platform: String, token: String, sandbox: Bool, alertToken: String = "") async throws {
+        _ = try await send("PUT", relay + "/v1/devices/" + pushId, secret: secret, body: bodyOf(platform, token, sandbox, alertToken))
     }
     /// "Remove this device": the relay forgets it at once. Already gone counts as done.
     static func delete(relay: String, pushId: String, secret: String) async throws {

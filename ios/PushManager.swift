@@ -1,6 +1,8 @@
 import Foundation
 import Combine
 import PushKit
+import UserNotifications
+import UIKit
 
 /// Push for incoming calls (docs/PUSH.md). The phone gets an APNs VoIP token from PushKit; every account whose push mode is on is registered with its relay under that token and gets a
 /// wake-up address and a secret for the PBX webhook or your own proxy. When a wake-up arrives, the call is shown to CallKit at once and L1ne registers again; the INVITE that follows
@@ -36,7 +38,7 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
     private var wanted: Bool { AppSettings.shared.pushEnabled && AccountStore.shared.accounts.contains { $0.pushMode != .none } }
     func settingsChanged() { accountsChanged() }
     private func accountsChanged() {
-        if wanted, registry == nil { let r = PKPushRegistry(queue: .main); r.delegate = self; r.desiredPushTypes = [.voIP]; registry = r }
+        if wanted, registry == nil { let r = PKPushRegistry(queue: .main); r.delegate = self; r.desiredPushTypes = [.voIP]; registry = r; requestAlerts() }
         else if !wanted, let r = registry { r.desiredPushTypes = []; registry = nil }
         sync()
     }
@@ -53,6 +55,18 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
 
     /// The token changed (or went): every account is registered or updated with it.
     func onToken(_ hex: String) { if hex != token { defaults.set(hex, forKey: "push.token") }; sync() }
+
+    /// The iPhone's ordinary push token, for alerts that are not calls (a message, voicemail, a missed call): Apple allows a VoIP push only for a call, so these are plain alerts with fixed
+    /// generic words ("New message"), sent by the relay to this second token. Empty until the iPhone has been allowed to show notifications and Apple has answered.
+    var alertToken: String { defaults.string(forKey: "push.alertToken") ?? "" }
+    func onAlertToken(_ hex: String) { if hex != alertToken { defaults.set(hex, forKey: "push.alertToken") }; sync() }
+    /// Asks to show alerts (the system asks the person once) and for the token. Without the aps-environment entitlement Apple answers with an error and nothing else happens.
+    private func requestAlerts() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
 
     // MARK: a wake-up
     /// A wake-up arrived. The call is reported to CallKit before anything else (a rule of iOS, or it stops delivering pushes), then L1ne registers again; the call follows as a SIP INVITE.
@@ -85,6 +99,7 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
         guard let relay else { say(a.id, "That is not a usable relay address."); return }
         guard !token.isEmpty else { say(a.id, "Waiting for Apple to give this iPhone a push token."); return }
         let sent = defaults.string(forKey: "push.sent." + a.id.uuidString) ?? ""
+        let sentKey = token + ":" + alertToken
         let key = (Keychain.get(a.id.uuidString + ".pushkey") ?? "").trimmingCharacters(in: .whitespaces)
         if !key.isEmpty {                                                       // a PBX push key: the id and the secret are worked out from it
             guard PushKey.usable(key) else { say(a.id, "The PBX push key is too short (at least \(PushKey.minLength) characters)."); return }
@@ -97,11 +112,11 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
         }
         do {
             if a.pushId.isEmpty || secret.isEmpty {
-                let r = try await RelayClient.register(relay: relay, platform: "apns", token: token, sandbox: sandbox)
-                Keychain.set(r.secret, for: a.id.uuidString + ".push"); defaults.set(token, forKey: "push.sent." + a.id.uuidString)
+                let r = try await RelayClient.register(relay: relay, platform: "apns", token: token, sandbox: sandbox, alertToken: alertToken)
+                Keychain.set(r.secret, for: a.id.uuidString + ".push"); defaults.set(sentKey, forKey: "push.sent." + a.id.uuidString)
                 if var cur = store.account(a.id) { cur.pushId = r.pushId; store.save(cur, secret: nil) }
-            } else if sent != token {
-                do { try await RelayClient.update(relay: relay, pushId: a.pushId, secret: secret, platform: "apns", token: token, sandbox: sandbox); defaults.set(token, forKey: "push.sent." + a.id.uuidString) }
+            } else if sent != sentKey {
+                do { try await RelayClient.update(relay: relay, pushId: a.pushId, secret: secret, platform: "apns", token: token, sandbox: sandbox, alertToken: alertToken); defaults.set(sentKey, forKey: "push.sent." + a.id.uuidString) }
                 catch let f as RelayClient.Failure where f.gone { forget(a); if let cur = store.account(a.id) { await syncOne(cur) }; return }      // the relay lost it (purged after 60 days): a new record
             }
             say(a.id, "Registered. A call can wake this iPhone.")
@@ -109,12 +124,12 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
     }
     /// The PBX-key mode: the id and the secret come from the key and the extension, not from the relay. The PBX computes the same two values, so its one hook reaches every extension.
     private func syncDerived(_ a: Account, key: String, relay: String, secret stored: String, sent: String) async {
-        let id = PushKey.pushId(key, extension: a.username), sec = PushKey.secret(key, extension: a.username)
+        let id = PushKey.pushId(key, extension: a.username), sec = PushKey.secret(key, extension: a.username), sentKey = token + ":" + alertToken
         do {
             if !a.pushId.isEmpty, a.pushId != id, !stored.isEmpty { try? await RelayClient.delete(relay: relay, pushId: a.pushId, secret: stored) }          // the key or the extension changed: the old record goes
-            if a.pushId != id || stored != sec || sent != token {
-                try await RelayClient.registerChosen(relay: relay, platform: "apns", token: token, sandbox: sandbox, id: id, secret: sec)
-                Keychain.set(sec, for: a.id.uuidString + ".push"); defaults.set(token, forKey: "push.sent." + a.id.uuidString); defaults.set(true, forKey: "push.derived." + a.id.uuidString)
+            if a.pushId != id || stored != sec || sent != sentKey {
+                try await RelayClient.registerChosen(relay: relay, platform: "apns", token: token, sandbox: sandbox, id: id, secret: sec, alertToken: alertToken)
+                Keychain.set(sec, for: a.id.uuidString + ".push"); defaults.set(sentKey, forKey: "push.sent." + a.id.uuidString); defaults.set(true, forKey: "push.derived." + a.id.uuidString)
                 if var cur = AccountStore.shared.account(a.id) { cur.pushId = id; AccountStore.shared.save(cur, secret: nil) }
             }
             say(a.id, "Registered. The PBX's push hook can wake this iPhone.")

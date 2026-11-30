@@ -29,6 +29,10 @@ class L1neApplication : Application() {
     }
     lateinit var settings: com.livenet.l1ne.data.AppSettings
     lateinit var push: com.livenet.l1ne.push.Push
+    /** True while one of L1ne's screens is on show: notifications for messages, voicemail and missed calls are only for when it is not. */
+    @Volatile var inForeground = false; private var started = 0
+    /** A tap on a notification: the screen it asks for (L1neApp opens it, then clears this). */
+    val pendingNav = kotlinx.coroutines.flow.MutableStateFlow<com.livenet.l1ne.sip.Nav?>(null)
     /** Takes an account out for good: its registration, its chats and call history on this phone, and the account itself.
      *  The editor and the swipe in the Accounts list both end here, so they always do the same thing. */
     /** Takes an account out for good: its registration, chats and call history, the contacts and directory sources it brought in (its vCard link, CardDAV or LDAP), and the account itself. */
@@ -49,6 +53,16 @@ class L1neApplication : Application() {
         engine.telecom = telecom; engine.contactResolver = { u, d -> contacts.name(u, d) }
         engine.callLog = callLog; engine.messages = messages
         push = com.livenet.l1ne.push.Push(this)
+        com.livenet.l1ne.sip.Alerts.channels(this); engine.isForeground = { inForeground }
+        registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: android.app.Activity) { started++; inForeground = true; com.livenet.l1ne.sip.Alerts.cancelMissed(this@L1neApplication) }
+            override fun onActivityStopped(activity: android.app.Activity) { started = maxOf(0, started - 1); inForeground = started > 0 }
+            override fun onActivityCreated(a: android.app.Activity, s: android.os.Bundle?) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, s: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
         // push follows the accounts: registered with the relay when an account turns it on, removed when it turns it off; the transport (UnifiedPush or FCM) is asked for an address only when some account wants push
         kotlinx.coroutines.MainScope().launch { kotlinx.coroutines.flow.combine(store.accounts, settings.pushEnabledF) { list, on -> on && list.any { it.pushMode != com.livenet.l1ne.core.PushMode.NONE } }.collect { wanted -> if (wanted) push.registerTransport() else push.sync() } }
         engine.watchedContacts = { (if (settings.presenceContacts) contacts.contacts.value.map { it.address } else emptyList()) + (if (settings.presenceRecents) callLog.records.value.take(100).map { it.peer } else emptyList()) }

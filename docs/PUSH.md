@@ -57,7 +57,7 @@ On Asterisk and FreePBX the dialplan snippet fires the webhook, then holds the c
 
 ## Data rules for the relay
 
-- Stored: push ID, device push token, hash of the webhook secret, creation date, last-seen date. Nothing else.
+- Stored: push ID, device push token (an iPhone's second, ordinary token for alerts too), hash of the webhook secret, creation date, last-seen date. Nothing else.
 - Never stored: SIP accounts, passwords, PBX addresses, extensions, phone numbers, names, contacts, call history.
 - Caller information is never forwarded; the push carries a call ID only.
 - No request logs, no IP logging, no analytics. Errors log an event type only, never an ID, token or IP.
@@ -131,19 +131,23 @@ Put differently: the master key must never be in a setup file, a chat or a scree
 
 The relay still sees only the derived id and secret: never a key and never an extension number.
 
-The hook, as an Asterisk dialplan sketch (**not yet run against a real PBX**). It wakes the phone only when the extension has no registered contact (so phones that keep their own registration alive cost nothing),
-then gives it up to 15 seconds to register before the call goes on. Call it with `Gosub(l1ne-push-wake,s,1(${EXTEN}))` ahead of the `Dial()`; in FreePBX put the context in a custom file and the call in a pre-dial hook:
+The hook, as an Asterisk dialplan sketch (**not yet run against a real PBX**). It is called with the extension and **what happened** (`call`, `message`, `voicemail` or `missed`; see "What a wake-up is for" below). It wakes the phone only when
+the extension has no registered contact (so phones that keep their own registration alive cost nothing), and for a call or a message it gives the phone up to 15 seconds to register before going on. In FreePBX put the context in a custom file
+and the calls in the places listed below:
 
 ```
 [l1ne-push-wake]
 exten => s,1,Set(EXT=${ARG1})
+ same => n,Set(WHAT=${IF($["${ARG2}" = ""]?call:${ARG2})})
  same => n,GotoIf($["${PJSIP_DIAL_CONTACTS(${EXT})}" != ""]?done)               ; already registered: nothing to do
  same => n,Set(MASTER=YOUR-MASTER-KEY)
  same => n,Set(EXTKEY=${SHA1(${MASTER}:ext:${EXT})})                             ; the key this extension's phone holds
  same => n,Set(WID=${SHA1(${EXTKEY}:id:${EXT})})
  same => n,Set(WSEC=${SHA1(${EXTKEY}:secret:${EXT})})
  same => n,Set(CURLOPT(httpheader)=Authorization: Bearer ${WSEC})
- same => n,Set(WOKE=${CURL(https://push.l1ne.livenet.host/v1/wake/${WID},)})   ; a POST (the second argument is the body)
+ same => n,Set(CURLOPT(httpheader)=Content-Type: application/json)
+ same => n,Set(WOKE=${CURL(https://push.l1ne.livenet.host/v1/wake/${WID},{"event":"${WHAT}"})})   ; a POST with the kind of wake-up
+ same => n,GotoIf($["${WHAT}" = "voicemail" | "${WHAT}" = "missed"]?done)       ; nothing to wait for
  same => n,Set(TRIES=0)
  same => n,While($[${TRIES} < 15 & "${PJSIP_DIAL_CONTACTS(${EXT})}" = ""])
  same => n,Wait(1)
@@ -151,7 +155,22 @@ exten => s,1,Set(EXT=${ARG1})
  same => n,EndWhile()
  same => n(done),Return()
 ```
+Where it is called from (a sketch of each; the exact hook points depend on your FreePBX):
+- **A call:** `Gosub(l1ne-push-wake,s,1(${EXTEN},call))` before the `Dial()` to the extension.
+- **A chat message:** `Gosub(l1ne-push-wake,s,1(${EXTEN},message))` in the dialplan context that handles `MESSAGE` for the extension, before `MessageSend()`, so the message is delivered once the phone has registered.
+- **New voicemail:** a script run by Asterisk's voicemail `externnotify` (voicemail.conf), which computes the same three values with `sha1sum` and sends the same request with `{"event":"voicemail"}`. When the phone registers, the PBX sends it the message-waiting
+  notice it already subscribes to, and L1ne shows "New voicemail".
+- **A missed call:** after the `Dial()` returns `NOANSWER`, `BUSY` or `CANCEL` for a phone that was not registered during the call (it never saw the call), `Gosub(l1ne-push-wake,s,1(${EXTEN},missed))`. A phone that rang and was not answered
+  records the missed call itself.
 (An extension that has not set up push is answered `404` by the relay, which does nothing harmful: the call just goes on after the wait.)
+
+### What a wake-up is for
+
+The request can say what happened: `{"event": "call"}` (the default), `message`, `voicemail` or `missed`. The relay passes **only that word** on: no sender, no text, no number (if the hook sends any, the relay drops them).
+- **Android** (UnifiedPush or Google): L1ne wakes, registers again, and receives the real thing over SIP: the PBX delivers the message, or sends the message-waiting notice. L1ne then shows an ordinary notification with the sender and the text
+  ("Messages", "Voicemail" and "Missed calls" channels, each with its own switch in Settings, Notifications). A missed call that only the push reported shows as "Missed call" with no number, because a push never carries one.
+- **iPhone:** Apple allows a VoIP push only for a call, so a message, voicemail or missed-call event is an ordinary **alert** to the iPhone's second, ordinary push token, with fixed words only ("New message", "New voicemail", "Missed call"); the real content
+  appears when L1ne is opened and registers. The iPhone sends that second token to the relay too (the relay stores it with the record), after you allow notifications. An iPhone that has not allowed notifications is simply not alerted.
 
 ## A hook for one extension (an account without a key)
 

@@ -608,6 +608,34 @@ class WireTest {
 
     // ---------------- texts and voicemail ----------------
     @Test fun aTextIsSent() { val a = registered(account("7100")); assertTrue(engine.sendText(a, "7200@$host", "hello from L1ne")); waitServer("MESSAGE from phone: 7100 -> 7200 | hello from L1ne") }
+    // Notifications for what arrives while L1ne is not on screen: a message, new voicemail, and a missed call the PBX only reports through push.
+    private fun notified(channel: String): Boolean {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        return ctx.getSystemService(android.app.NotificationManager::class.java).activeNotifications.any { it.notification.channelId == channel }
+    }
+    private fun clearNotifications() { InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.app.NotificationManager::class.java).cancelAll() }
+    private fun allowNotifications() { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(InstrumentationRegistry.getInstrumentation().targetContext.packageName, "android.permission.POST_NOTIFICATIONS") }
+    @Test fun aTextWhileL1neIsInTheBackgroundIsNotified() {
+        allowNotifications(); clearNotifications(); settings.notifyMessages = true
+        registered(account("7100")); http("/text?user=7100&text=ping%20from%20the%20pbx")
+        waitFor("a message notification") { notified(com.livenet.l1ne.sip.Alerts.MESSAGES) }
+        clearNotifications(); settings.notifyMessages = false; http("/text?user=7100&text=and%20another")
+        Thread.sleep(1500); assertFalse(notified(com.livenet.l1ne.sip.Alerts.MESSAGES), "switched off: no notification"); settings.notifyMessages = true
+    }
+    @Test fun newVoicemailIsNotified() {
+        allowNotifications(); clearNotifications(); settings.voicemailNotify = true
+        registered(account("7100"))                                      // the mock PBX answers the MWI subscription with "3 new"
+        waitFor("a voicemail notification") { notified(com.livenet.l1ne.sip.Alerts.VOICEMAIL) }
+    }
+    @Test fun aPushSayingAMissedCallIsNotifiedWithoutANumberAndOtherPushesAreNot() {
+        allowNotifications(); clearNotifications(); settings.notifyMissed = true
+        val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
+        main { push.onWake("message") }; Thread.sleep(800); assertFalse(notified(com.livenet.l1ne.sip.Alerts.MISSED), "a message wake-up shows no missed call")
+        main { push.onWake("missed") }; waitFor("a missed call notification") { notified(com.livenet.l1ne.sip.Alerts.MISSED) }; assertEquals("missed", push.lastEvent.value)
+        assertEquals("message", com.livenet.l1ne.push.Push.eventOf("""{"call_id":"x","event":"message"}""".toByteArray())); assertEquals("call", com.livenet.l1ne.push.Push.eventOf("not json".toByteArray()))
+        assertEquals("call", com.livenet.l1ne.push.Push.eventOf("""{"event":"gossip"}""".toByteArray())); assertEquals("voicemail", com.livenet.l1ne.push.Push.eventOf(mapOf("event" to "voicemail")))
+        assertEquals("call", com.livenet.l1ne.push.Push.eventOf("""{"call_id":"x"}""".toByteArray()), "an older relay's message is a call")
+    }
     @Test fun aTextIsReceived() { registered(account("7100")); val before = messages.conversations.value.sumOf { it.messages.size }; http("/text?user=7100&text=ping%20from%20the%20pbx"); waitFor("the text") { messages.conversations.value.sumOf { it.messages.size } > before } }
     @Test fun messageWaitingShowsNewVoicemail() { val a = registered(account("7100")); waitServer("SUBSCRIBE message-summary"); waitFor("3 new") { engine.voicemail.value[a.id] == 3 } }
 

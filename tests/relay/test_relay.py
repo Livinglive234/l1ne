@@ -46,7 +46,7 @@ async def main():
         "unifiedpush": R.UnifiedPush(allow_private=True),
     }
     dbp = os.path.join(tmp, "relay.db"); store = R.Store(dbp)
-    app = R.make_app(store, senders, allow_private=True, wake_per_min=5)
+    app = R.make_app(store, senders, allow_private=True, wake_per_min=5, register_per_min=500)
     runner = web.AppRunner(app, access_log=None); await runner.setup(); site = web.TCPSite(runner, "127.0.0.1", 0); await site.start()
     base = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
     async with aiohttp.ClientSession() as s:
@@ -67,9 +67,9 @@ async def main():
         st, j = await call("POST", "/v1/devices", {"platform": "apns", "token": tok}); CHECK(st == 201 and j["push_id"] and j["secret"], "an iPhone registers and gets a push id and a secret")
         apns_id, apns_secret = j["push_id"], j["secret"]
         rows = sqlite3.connect(dbp).execute("select * from devices").fetchall()
-        CHECK(len(rows) == 1 and apns_secret not in json.dumps(rows) and len(rows[0]) == 7, "only a hash of the secret is stored, in a record of seven fields")
+        CHECK(len(rows) == 1 and apns_secret not in json.dumps(rows) and len(rows[0]) == 8, "only a hash of the secret is stored, in a record of eight fields")
         cols = [c[1] for c in sqlite3.connect(dbp).execute("pragma table_info(devices)")]
-        CHECK(cols == ["push_id", "secret_hash", "platform", "token", "sandbox", "created", "last_seen"], "the record holds nothing else (columns: %s)" % ",".join(cols))
+        CHECK(cols == ["push_id", "secret_hash", "platform", "token", "sandbox", "created", "last_seen", "alert_token"], "the record holds nothing else (columns: %s)" % ",".join(cols))
         CHECK(rows[0][5] == time.strftime("%Y-%m-%d", time.gmtime()) and len(rows[0][6]) == 10, "dates are days, not times")
 
         # --- waking an iPhone
@@ -95,7 +95,7 @@ async def main():
         st, j = await call("POST", f"/v1/wake/{fcm_id}", secret=fcm_secret); CHECK(st == 202, "a phone with Google services is woken through FCM")
         g = fcm_f.got[-1]; m = json.loads(g["body"])["message"]; h = {k.lower(): v for k, v in g["headers"].items()}
         CHECK(g["path"] == "/v1/projects/proj-1/messages:send" and h["authorization"] == "Bearer ya29.test", "FCM v1 is called for the project with the OAuth token")
-        CHECK(m == {"token": "fcm-token-1", "data": {"call_id": j["call_id"]}, "android": {"priority": "HIGH", "ttl": "30s"}}, "a data-only, high-priority message with a call id and nothing else")
+        CHECK(m == {"token": "fcm-token-1", "data": {"call_id": j["call_id"], "event": "call"}, "android": {"priority": "HIGH", "ttl": "30s"}}, "a data-only, high-priority message with a call id and the kind of wake-up, nothing else")
         form = dict(x.split("=", 1) for x in oauth_f.got[-1]["body"].decode().split("&")); a = unb64(form["assertion"].split(".")[2]); hd, bd, _ = form["assertion"].split(".")
         try: rsa_key.public_key().verify(a, f"{hd}.{bd}".encode(), padding.PKCS1v15(), hashes.SHA256()); good = True
         except Exception: good = False
@@ -105,7 +105,7 @@ async def main():
         # --- Android: UnifiedPush
         st, j = await call("POST", "/v1/devices", {"platform": "unifiedpush", "token": f"http://127.0.0.1:{up_f.port}/up/abc123"}); up_id, up_secret = j["push_id"], j["secret"]
         st, j = await call("POST", f"/v1/wake/{up_id}", secret=up_secret); g = up_f.got[-1]; h = {k.lower(): v for k, v in g["headers"].items()}
-        CHECK(st == 202 and g["path"] == "/up/abc123" and json.loads(g["body"]) == {"call_id": j["call_id"]} and h["urgency"] == "high", "a deGoogled phone is woken by a POST to its UnifiedPush endpoint, urgency high, call id only")
+        CHECK(st == 202 and g["path"] == "/up/abc123" and json.loads(g["body"]) == {"call_id": j["call_id"], "event": "call"} and h["urgency"] == "high", "a deGoogled phone is woken by a POST to its UnifiedPush endpoint, urgency high, call id and kind only")
         strict = R.make_app(R.Store(":memory:"), senders, allow_private=False)
         r2 = web.AppRunner(strict, access_log=None); await r2.setup(); s2 = web.TCPSite(r2, "127.0.0.1", 0); await s2.start(); b2 = f"http://127.0.0.1:{s2._server.sockets[0].getsockname()[1]}"
         for url in ("https://127.0.0.1/x", "https://localhost/x", "https://10.0.0.5/x", "https://169.254.169.254/latest", "http://example.com/x", "ftp://example.com/x", "https://[::1]/x"):
@@ -148,6 +148,34 @@ async def main():
         k = "pbx-push-key-0123456789abcdef"; d = lambda label, e: hashlib.sha1(f"{k}:{label}:{e}".encode()).hexdigest()
         CHECK(d("id", "7100") == "3221b074d0777cf1e8d75c107dd58845cbbea58f" and d("secret", "7100") == "ea8209b49a1e942a5d143f47379b68519614612a" and d("id", "1001") == "84d7837748758ee770cf78c2911cad49fa8f62b9", "the derivation vectors the apps check too")
         CHECK(R.chosen_ok(d("id", "7100"), d("secret", "7100")), "a derived id and secret are accepted by the relay's rules")
+
+        # --- events: a wake-up is for a call, a message, a voicemail or a missed call; the push says which and nothing more
+        st, j = await call("POST", "/v1/devices", {"platform": "fcm", "token": "fcm-ev"}); ev_id, ev_secret = j["push_id"], j["secret"]
+        async def wake(pid, secret, body=None):
+            async with s.post(base + f"/v1/wake/{pid}", json=body, headers={"authorization": f"Bearer {secret}"}) as r: return r.status, (await r.json())
+        fcm_f.status = 200
+        for ev in ("message", "voicemail", "missed", "call"):
+            st, j = await wake(ev_id, ev_secret, {"event": ev}); m = json.loads(fcm_f.got[-1]["body"])["message"]["data"]
+            CHECK(st == 202 and j["event"] == ev and m == {"call_id": j["call_id"], "event": ev}, "FCM carries the event (%s) and the id, nothing else" % ev)
+        st, j = await wake(ev_id, ev_secret); CHECK(st == 202 and j["event"] == "call" and json.loads(fcm_f.got[-1]["body"])["message"]["data"]["event"] == "call", "a wake-up with no body is a call, as before")
+        st, j = await call("POST", "/v1/devices", {"platform": "fcm", "token": "fcm-ev2"}); ev2_id, ev2_secret = j["push_id"], j["secret"]          # (a device is limited to a few wake-ups a minute)
+        st, _ = await wake(ev2_id, ev2_secret, {"event": "gossip"}); CHECK(st == 400, "an unknown event is refused")
+        st, _ = await wake(ev2_id, ev2_secret, {"event": "message", "from": "7101", "text": "hi"}); CHECK(st == 202 and "7101" not in fcm_f.got[-1]["body"].decode() and "hi" not in fcm_f.got[-1]["body"].decode(), "a sender or text sent along is never forwarded")
+        st, j = await call("POST", "/v1/devices", {"platform": "unifiedpush", "token": f"http://127.0.0.1:{up_f.port}/up/ev"}); up_ev, up_sec = j["push_id"], j["secret"]
+        up_f.status = 200; await wake(up_ev, up_sec, {"event": "voicemail"}); CHECK(json.loads(up_f.got[-1]["body"])["event"] == "voicemail", "UnifiedPush carries the event too")
+        # an iPhone: a call is a VoIP push; anything else is an ordinary alert to its other token, with fixed generic words
+        apns_f.status = 200; apns_f.reason = ""
+        st, j = await call("POST", "/v1/devices", {"platform": "apns", "token": "aa" * 32, "alert_token": "bb" * 32}); ip_id, ip_sec = j["push_id"], j["secret"]
+        n = len(apns_f.got); await wake(ip_id, ip_sec, {"event": "call"}); g = apns_f.got[-1]; h = {k.lower(): v for k, v in g["headers"].items()}
+        CHECK(g["path"].endswith("aa" * 32) and h["apns-push-type"] == "voip" and h["apns-topic"].endswith(".voip"), "a call is still a VoIP push to the VoIP token")
+        for ev, words in (("message", "New message"), ("voicemail", "New voicemail"), ("missed", "Missed call")):
+            await wake(ip_id, ip_sec, {"event": ev}); g = apns_f.got[-1]; h = {k.lower(): v for k, v in g["headers"].items()}; b = json.loads(g["body"])
+            CHECK(g["path"].endswith("bb" * 32) and h["apns-push-type"] == "alert" and h["apns-topic"] == "com.livenet.l1ne" and b["aps"]["alert"]["body"] == words and "call_id" not in b, "%s is an ordinary alert to the alert token with the words '%s' only" % (ev, words))
+        st, j = await call("POST", "/v1/devices", {"platform": "apns", "token": "dd" * 32}); no_id, no_sec = j["push_id"], j["secret"]; n = len(apns_f.got)
+        st, _ = await wake(no_id, no_sec, {"event": "message"}); CHECK(st == 202 and len(apns_f.got) == n, "an iPhone with no alert token gets nothing for a message (and nothing breaks)")
+        st, _ = await call("PUT", f"/v1/devices/{no_id}", {"platform": "apns", "token": "dd" * 32, "alert_token": "ee" * 32}, secret=no_sec); await wake(no_id, no_sec, {"event": "missed"})
+        CHECK(st == 200 and apns_f.got[-1]["path"].endswith("ee" * 32), "the alert token can be added later")
+        st, _ = await call("POST", "/v1/devices", {"platform": "apns", "token": "ff" * 32, "alert_token": "not hex"}); CHECK(st == 201, "a bad alert token is ignored, not an error")
 
         # --- limits
         codes = [(await call("POST", f"/v1/wake/{k_id}", secret=k_secret))[0] for _ in range(8)]; CHECK(codes[:5].count(202) >= 3 and 429 in codes, "wake-ups for one device are rate limited (%s)" % codes)

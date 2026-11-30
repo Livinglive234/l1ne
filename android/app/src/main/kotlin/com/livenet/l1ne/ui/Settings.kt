@@ -70,13 +70,15 @@ fun SettingsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
             }
 
             SectionHeader("Incoming calls")
+            val pushOnForApp by s.pushEnabledF.collectAsState(); val accs by app.store.accounts.collectAsState()
+            val pushedAccounts = if (pushOnForApp) accs.count { it.pushMode == PushMode.ON } else 0
             Card {
                 // One switch for both halves of "calls can reach this phone while it sits idle": the small notification that keeps L1ne running, and
                 // Android's own permission to not be put to sleep. Android never lets an app grant that permission to itself, so turning the switch on
                 // opens Android's prompt for it; turning it off stops the notification (the permission can only be taken back in Android's settings).
                 val receiving = keepAlive && batteryOk
-                SwitchRow("Receive calls in the background", receiving,
-                    subtitle = if (keepAlive && !batteryOk) "Android may still put L1ne to sleep when the phone is idle. Turn on and allow it when Android asks." else "Keeps L1ne connected, with a small notification, so calls ring when the phone has been idle") { on ->
+                SwitchRow("Keep L1ne connected (calls without push)", receiving,
+                    subtitle = if (keepAlive && !batteryOk) "Android may still put L1ne to sleep when the phone is idle. Turn on and allow it when Android asks." else if (pushedAccounts > 0) "Not needed for the $pushedAccounts account${if (pushedAccounts == 1) "" else "s"} with push on: push wakes the phone for a call. Only for accounts without push." else "Keeps L1ne connected, with a small notification, so calls ring when the phone has been idle. Not needed with push.") { on ->
                     s.keepAlive = on
                     if (on) {
                         com.livenet.l1ne.sip.KeepAliveService.start(ctx)
@@ -90,7 +92,7 @@ fun SettingsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
                         ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, android.net.Uri.parse("package:${ctx.packageName}"))) }
                 }
             }
-            FooterText("Android pauses background apps to save battery. \"Receive calls in the background\" keeps L1ne awake so a call can reach the phone when it has been idle. On Android 14 and later, \"Show calls on the lock screen\" must be on for an incoming call to light the screen and show Answer and Decline while the phone is locked.")
+            FooterText("Android pauses background apps to save battery. A call can still reach a sleeping phone in two ways: with push (Settings, Push, and the account's own switch), which wakes L1ne only when a call arrives and needs nothing running, or by keeping L1ne connected all the time with the small notification above, which is only needed for accounts without push. On Android 14 and later, \"Show calls on the lock screen\" must be on for an incoming call to light the screen and show Answer and Decline while the phone is locked.")
 
             SectionHeader("Network")
             Card { SwitchRow("Use only Wi-Fi networks", wifi) { s.wifiOnly = it; app.engine.registerAll() }; RowDivider(); SwitchRow("Allow IPv6", v6) { s.allowIPv6 = it } }
@@ -126,8 +128,11 @@ fun SettingsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
                 confirmButton = { TextButton({ pickApp = false }) { Text("Close") } })
             SectionHeader("Voicemail")
             Card { SwitchRow("Voicemail tab", vmTab) { s.showVoicemailTab = it }; RowDivider(); SwitchRow("Voicemail button on keypad", vmKey) { s.showKeypadVoicemail = it }; RowDivider()
-                SwitchRow("Notify me of new voicemail", vmNotify, enabled = false) { s.voicemailNotify = it } }
-            FooterText("Notifications for new voicemail are planned for later. Push today wakes the phone for calls; voicemail notifications are not wired to it yet.")
+                }
+            SectionHeader("Notifications")
+            val notifyMessages by s.notifyMessagesF.collectAsState(); val notifyMissed by s.notifyMissedF.collectAsState()
+            Card { SwitchRow("Messages", notifyMessages) { s.notifyMessages = it }; RowDivider(); SwitchRow("Missed calls", notifyMissed) { s.notifyMissed = it }; RowDivider(); SwitchRow("New voicemail", vmNotify) { s.voicemailNotify = it } }
+            FooterText("Shown when L1ne is not on screen. On a sleeping phone they arrive through push (Settings, Push): the PBX's hook wakes L1ne, which registers again and receives the message or the voicemail notice. A missed call that only the PBX reports is shown as \"Missed call\" without a number, because a push never carries one.")
 
             SectionHeader("Contacts")
             Card {

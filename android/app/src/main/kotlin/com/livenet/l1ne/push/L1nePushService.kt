@@ -10,7 +10,7 @@ import org.unifiedpush.android.connector.data.PushMessage
 class L1nePushService : PushService() {
     private val push get() = (application as L1neApplication).push
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) { push.onAddress(endpoint.url) }
-    override fun onMessage(message: PushMessage, instance: String) { push.onWake() }       // any message is a wake-up: the relay puts nothing in it that L1ne needs
+    override fun onMessage(message: PushMessage, instance: String) { push.onWake(com.livenet.l1ne.push.Push.eventOf(message.content)) }       // any message is a wake-up: the relay puts nothing in it that L1ne needs
     override fun onRegistrationFailed(reason: FailedReason, instance: String) { com.livenet.l1ne.core.SipLog.add("[push] the push app refused: $reason") }
     override fun onUnregistered(instance: String) { push.onUnregistered() }
 }

@@ -103,6 +103,15 @@ private fun MainTabs() {
         onDispose { runCatching { lockCtx.unregisterReceiver(r) } }
     }
     val pendingDial by app.pendingDial.collectAsState()
+    val pendingNav by app.pendingNav.collectAsState()
+    LaunchedEffect(pendingNav) {         // a tap on a notification: the conversation, the voicemail tab (or the keypad's voicemail) or Recents
+        val nav = pendingNav ?: return@LaunchedEffect; app.pendingNav.value = null; stack.clear(); pane = null
+        when (nav) {
+            is com.livenet.l1ne.sip.Nav.Thread -> { tab = Tab.Chats; if (nav.accountID.isNotEmpty() && nav.peer.isNotEmpty()) open(Dest.Thread(nav.accountID, nav.peer)) }
+            com.livenet.l1ne.sip.Nav.Recents -> tab = Tab.Recents
+            com.livenet.l1ne.sip.Nav.Voicemail -> tab = if (Tab.Voicemail in tabs) Tab.Voicemail else Tab.Keypad
+        }
+    }
     LaunchedEffect(pendingDial) { if (pendingDial != null) { tab = Tab.Keypad; stack.clear(); if (app.engine.currentCall != null) minimized = true } }
     val currentId by app.engine.currentId.collectAsState()
     // read both flows here, so this screen recomposes (and the call screen goes away) the moment the last call ends

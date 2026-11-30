@@ -1,7 +1,17 @@
 import SwiftUI
 
+/// Only to receive the iPhone's ordinary push token (for the generic message, voicemail and missed-call alerts; see PushManager).
+final class L1neAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        Task { @MainActor in PushManager.shared.onAlertToken(hex) }
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) { }          // no aps-environment entitlement yet, or no network: no alerts, calls are unaffected
+}
+
 @main
 struct L1neApp: App {
+    @UIApplicationDelegateAdaptor(L1neAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var phase
     @StateObject private var settings = AppSettings.shared
 

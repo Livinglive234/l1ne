@@ -52,8 +52,8 @@ class Push(private val app: L1neApplication) {
     val status = MutableStateFlow<Map<String, String>>(emptyMap())
     private fun say(id: String, text: String) { status.value = status.value + (id to text) }
 
-    /** Wake-ups seen since L1ne started (tests and the Settings screen read this). */
-    val wakeups = MutableStateFlow(0)
+    /** Wake-ups seen since L1ne started (tests and the Settings screen read this), and what the last one was for ("call", "message", "voicemail" or "missed"). */
+    val wakeups = MutableStateFlow(0); val lastEvent = MutableStateFlow("")
 
     // ---- the transport ----
     /** Asks the transport for this phone's address. UnifiedPush needs a distributor app (the first one is chosen when there is one and none was picked). */
@@ -140,21 +140,27 @@ class Push(private val app: L1neApplication) {
         return if (a.pushId.isNotEmpty() && s.isNotEmpty()) RelayUrl.wakeUrl(relay, a.pushId) to s else null
     }
 
+    companion object {
+        /** What a wake-up is for, from the relay's message ({"call_id": ..., "event": "message"}). Anything unreadable is a call, which is what every older relay sent. */
+        fun eventOf(content: ByteArray?): String = runCatching { org.json.JSONObject(String(content ?: ByteArray(0))).optString("event", "call") }.getOrDefault("call").let { if (it in setOf("call", "message", "voicemail", "missed")) it else "call" }
+        fun eventOf(data: Map<String, String>): String = data["event"].let { if (it in setOf("call", "message", "voicemail", "missed")) it!! else "call" }
+    }
     // ---- a wake-up ----
     /** A wake-up arrived (from the distributor or from FCM). The relay sends no caller and no number, so there is nothing to read: L1ne registers again and the call that
      *  follows (the PBX holds it for a few seconds) rings like any other. */
-    fun onWake() {
-        wakeups.value = wakeups.value + 1
-        SipLog.add("[push] wake-up")
+    fun onWake(event: String = "call") {
+        wakeups.value = wakeups.value + 1; lastEvent.value = event
+        SipLog.add("[push] wake-up ($event)")
         val lock = (app.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "l1ne:wake").apply { setReferenceCounted(false); acquire(45_000) }
         main.post {
             app.engine.start()
             app.engine.refreshRegistrations()
-            KeepAliveService.start(app)                          // keeps the process (and the registration) up while the call rings
+            if (event == "missed" && app.settings.notifyMissed && !app.inForeground) com.livenet.l1ne.sip.Alerts.missed(app, null)         // all the PBX said: no caller, no number
+            KeepAliveService.start(app)                          // keeps the process (and the registration) up while the call rings, or while the message or the voicemail notice arrives
             main.postDelayed({
                 if (app.engine.calls.value.isEmpty() && !app.settings.keepAlive) KeepAliveService.stop(app)
                 if (lock.isHeld) lock.release()
-            }, 40_000)
+            }, if (event == "call") 40_000L else 25_000L)
         }
     }
 }

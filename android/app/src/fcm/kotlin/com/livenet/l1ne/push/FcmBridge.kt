@@ -25,5 +25,5 @@ object FcmBridge {
 class FcmService : FirebaseMessagingService() {
     private val push get() = (application as L1neApplication).push
     override fun onNewToken(token: String) { if (push.transport == PushTransport.FCM) push.onAddress(token) }
-    override fun onMessageReceived(message: RemoteMessage) { push.onWake() }
+    override fun onMessageReceived(message: RemoteMessage) { push.onWake(Push.eventOf(message.data)) }
 }

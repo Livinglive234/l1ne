@@ -49,6 +49,8 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
     fun callVoicemail(accountID: String) { val a = store.account(accountID) ?: return; a.voicemailTarget?.let { callUri(it, a) } }
     var telecom: CallTelecom? = null
     private val telecomKnown = HashSet<Int>()
+    /** Set by the application: whether one of L1ne's screens is on show (notifications for messages, voicemail and missed calls are only for when it is not). */
+    var isForeground: () -> Boolean = { false }
     fun displayName(id: Int): String { val c = _calls.value.firstOrNull { it.id == id } ?: return "Call"; return contactName(c) }
     var contactResolver: ((String, String) -> String?)? = null
     private fun contactName(c: CallInfo) = contactResolver?.invoke(c.number, c.peerAddress.substringAfter('@', "")) ?: c.sentName
@@ -84,7 +86,11 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
             "zrtp" -> zrtpChanged(a, s1)
             "presence" -> presenceChanged(s1, b)
             "sent" -> sendResult(a, b, s1)
-            "mwi" -> accOfPJ[a]?.let { id -> _mwi.value = _mwi.value + (id to b) }
+            "mwi" -> accOfPJ[a]?.let { id ->
+                val before = _mwi.value[id] ?: 0; _mwi.value = _mwi.value + (id to b)
+                if (b > before && settings.voicemailNotify && !isForeground()) Alerts.voicemail(app, _mwi.value.values.sum())       // more waiting than before: new voicemail
+                else if (b == 0 && _mwi.value.values.sum() == 0) Alerts.voicemail(app, 0)
+            }
             "incoming", "call" -> {
                 val f = s2.split("|")
                 val ci = CallInfo(a, s1, f.getOrNull(0) == "1", b, f.getOrNull(1)?.toIntOrNull() ?: 0, f.getOrNull(2) ?: "", f.getOrNull(3)?.toLongOrNull() ?: 0,
@@ -120,6 +126,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
                         val t0 = System.currentTimeMillis()
                         main.postDelayed({ if (lastNetworkEvent >= t0 - 15000) redialLater(target, 0) else callLog?.add(record) }, 2500)
                     } else callLog?.add(record)
+                    if (dir == com.livenet.l1ne.data.Direction.MISSED && settings.notifyMissed && !isForeground()) Alerts.missed(app, contactName(mine).takeIf { it.isNotBlank() } ?: mine.peerAddress)
                     recording.value -= a; consultEnded(a); setNote(a, null)
                 }
             }
@@ -523,6 +530,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         probeTokens.entries.firstOrNull { it.value == text }?.let { (id, _) -> probeTokens.remove(id); setCheck(id, MessagingCheck.WORKING); setMessagingNote(id, null); return }
         val peer = Regex("sip:([^>;]+)").find(from)?.groupValues?.get(1)?.lowercase() ?: return
         messages?.add(com.livenet.l1ne.data.Message(outgoing = false, text = text, read = false), accId, peer)
+        if (settings.notifyMessages && !isForeground()) Alerts.message(app, accId, peer, contactResolver?.invoke(peer.substringBefore('@'), peer.substringAfter('@', "")) ?: peer.substringBefore('@'), text)
     }
 
     data class Codec(val id: String, val name: String, val detail: String)

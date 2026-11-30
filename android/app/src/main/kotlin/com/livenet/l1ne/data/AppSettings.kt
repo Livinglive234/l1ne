@@ -30,7 +30,10 @@ class AppSettings(context: Context) {
     val pushEnabledF = bool("pushEnabled", true); var pushEnabled get() = pushEnabledF.value; set(v) = pushEnabledF.save("pushEnabled", v)
     val vmTabF = bool("vmTab", false); var showVoicemailTab get() = vmTabF.value; set(v) = vmTabF.save("vmTab", v)
     val vmKeypadF = bool("vmKeypad", true); var showKeypadVoicemail get() = vmKeypadF.value; set(v) = vmKeypadF.save("vmKeypad", v)
-    val vmNotifyF = bool("vmNotify", false); var voicemailNotify get() = vmNotifyF.value; set(v) = vmNotifyF.save("vmNotify", v)
+    /** Notifications for what arrives while L1ne is in the background (on by default). */
+    val notifyMessagesF = bool("notifyMessages", true); var notifyMessages get() = notifyMessagesF.value; set(v) = notifyMessagesF.save("notifyMessages", v)
+    val notifyMissedF = bool("notifyMissed", true); var notifyMissed get() = notifyMissedF.value; set(v) = notifyMissedF.save("notifyMissed", v)
+    val vmNotifyF = bool("vmNotify", true); var voicemailNotify get() = vmNotifyF.value; set(v) = vmNotifyF.save("vmNotify", v)
     val provisioningF = MutableStateFlow(p.getString("provisioningURL", "") ?: ""); var provisioningURL get() = provisioningF.value; set(v) = provisioningF.save("provisioningURL", v)
     val appearanceF = MutableStateFlow(Appearance.entries.firstOrNull { it.name == p.getString("appearance", "") } ?: Appearance.SYSTEM)
     var appearance get() = appearanceF.value; set(v) { appearanceF.value = v; p.edit().putString("appearance", v.name).apply() }

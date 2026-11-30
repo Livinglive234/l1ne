@@ -30,10 +30,10 @@ program is careful not to.
 | `POST /v1/devices` with `push_id` and `secret` too | The phone chooses its own id and secret (each 32 to 128 characters of `A-Za-z0-9_-`), derived from a key the PBX owner holds, so one PBX hook can compute any extension's wake-up address. `201` for a new record; `200` and the token updated when the same id and secret register again; `409` when the id exists with another secret. |
 | `PUT /v1/devices/{push_id}` + `Authorization: Bearer <secret>` | The token changed. |
 | `DELETE /v1/devices/{push_id}` + the secret | "Remove this device". Deletes the record at once. |
-| `POST /v1/wake/{push_id}` + the secret | A call is arriving. This is what the PBX webhook (or your own proxy) calls. Answers `202 {"call_id"}`; `410` when the push service says the device is gone (the record is deleted); `429` when a device is woken more than 12 times a minute. |
+| `POST /v1/wake/{push_id}` + the secret (+ optional JSON `{"event": "call"\|"message"\|"voicemail"\|"missed"}`) | Something happened. A call by default. Only the event word is forwarded: on iPhone a call is a VoIP push, anything else a generic alert to the phone's ordinary token (`alert_token`, which the app may add when it registers or updates; fixed words "New message", "New voicemail", "Missed call"). This is what the PBX webhook (or your own proxy) calls. Answers `202 {"call_id"}`; `400` for an unknown event; `410` when the push service says the device is gone (the record is deleted); `429` when a device is woken more than 12 times a minute. |
 | `GET /v1/health` | Which platforms this relay can push to. |
 
-The wake-up that reaches the phone is `{"call_id": "<random uuid>"}`: no caller, no number. The app shows the incoming call at once and matches the SIP INVITE that follows.
+The wake-up that reaches the phone is `{"call_id": "<random uuid>", "event": "call"}`: no caller, no number, no text. The app shows the incoming call at once and matches the SIP INVITE that follows.
 A wrong id and a wrong secret get the same answer. Devices not used for 60 days are deleted. A UnifiedPush endpoint must be `https` and public (a relay that posts to any address a
 stranger registers would be a way into your network), unless you switch that check off for your own network.
 

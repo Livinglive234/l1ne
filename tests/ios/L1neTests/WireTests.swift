@@ -477,6 +477,16 @@ final class WireTests: XCTestCase {
         settings.pushEnabled = true; push.sync()
         try waitFor("a new record") { self.accounts.account(a.id)?.pushId.hasPrefix("mock-push-") == true }
     }
+    // The iPhone's ordinary push token goes to the relay too (for the generic message, voicemail and missed-call alerts), and a changed one updates the record.
+    func testPushSendsTheAlertTokenToTheRelayToo() throws {
+        let push = PushManager.shared, relay = "http://\(host):8099/relay", t1 = String(repeating: "ab", count: 32), al1 = String(repeating: "12", count: 32), al2 = String(repeating: "34", count: 32)
+        push.onToken(""); _ = http("/relay-forget"); _ = http("/clear")
+        let a = account("7100") { $0.pushMode = .on; $0.pushRelay = relay }
+        push.onAlertToken(al1); push.onToken(t1)
+        try waitServer("RELAY register platform=apns token=\(t1)"); try waitServer("RELAY alert-token token=\(al1)")
+        push.onAlertToken(al2); try waitServer("RELAY alert-token token=\(al2)")
+        push.onAlertToken(""); _ = a
+    }
     // a relay address that would send the secret in the clear is not used (the test build allows plain http only for a private address, so a public one proves the rule)
     func testPushRefusesARelayThatIsNotSecure() throws {
         let push = PushManager.shared; push.onToken(""); _ = http("/clear")
