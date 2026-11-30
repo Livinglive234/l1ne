@@ -32,6 +32,18 @@ It answers `{"ok": true, "platforms": ["unifiedpush"]}`. UnifiedPush phones alre
 `docker compose -f docker-compose.yml -f docker-compose.existing-proxy.yml up -d --build relay`, add a site for `push.l1ne.livenet.host` that passes everything to `http://127.0.0.1:8080` with **`access_log off`** and
 `proxy_set_header X-Forwarded-For $remote_addr;`, and get its certificate with certbot. If it is something you do not need, stop and disable it and use the normal start above.
 
+**Certificate issued on another machine and pushed over ssh** (for example a machine that already runs certbot for the rest of your domain): the new name needs its own certificate (an existing `*.livenet.host` one does not cover `push.l1ne.livenet.host`).
+1. On the certbot machine, issue it with the DNS challenge (the name points at the VPS, so the usual web check cannot reach the certbot machine), with the plugin and credentials your wildcard already uses:
+   `sudo certbot certonly --dns-<provider> --dns-<provider>-credentials <file> -d push.l1ne.livenet.host`.
+2. On the VPS: `apt install nginx rsync`, a user `certpush`, and the folder `/etc/ssl/l1ne-push` owned by it. On the certbot machine make a key only for this (`ssh-keygen -t ed25519 -N "" -f /root/.ssh/push_deploy`) and add its public key to
+   `/home/certpush/.ssh/authorized_keys` on the VPS as `command="rrsync /etc/ssl/l1ne-push",restrict ssh-ed25519 AAAA... pelican-certs`, so that key can only copy files into that folder.
+3. On the certbot machine, `/etc/letsencrypt/renewal-hooks/deploy/push-l1ne.sh` (executable) copies the two files after each renewal:
+   `[ "$RENEWED_LINEAGE" = "/etc/letsencrypt/live/push.l1ne.livenet.host" ] || exit 0` then
+   `rsync -L -e "ssh -i /root/.ssh/push_deploy -o BatchMode=yes" "$RENEWED_LINEAGE/fullchain.pem" "$RENEWED_LINEAGE/privkey.pem" certpush@VPS:/`. Run it once by hand for the first copy.
+4. On the VPS, an nginx site for the name (`listen 443 ssl`, `ssl_certificate /etc/ssl/l1ne-push/fullchain.pem`, `ssl_certificate_key /etc/ssl/l1ne-push/privkey.pem`, **`access_log off`**,
+   `proxy_pass http://127.0.0.1:8080` and `proxy_set_header X-Forwarded-For $remote_addr;`), and a systemd path unit that reloads nginx when `/etc/ssl/l1ne-push/fullchain.pem` changes (a `.path` unit with `PathChanged=` and a oneshot
+   `.service` running `systemctl reload nginx`), so the restricted key never needs to run a command. Open 443 only; nothing needs port 80.
+
 **Firewall:** allow only 22, 80 and 443 (`ufw allow 22,80,443/tcp && ufw enable`). The relay itself is not published; only Caddy is.
 
 **Privacy:** there is no access log: the relay writes none and the Caddyfile has no `log` block. Keep it that way if you change the proxy. `docker compose logs` shows only event names ("token-gone", "push-failed").
