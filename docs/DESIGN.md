@@ -52,8 +52,8 @@ a `linphone-config:https://…` or `l1ne-config:https://…` link, or a pasted U
 | `misc/contacts-vcard-list` | optional contact sync source (on by default when present) |
 | `proxy_N/l1ne_outbound_prefix` | L1ne's own entry (Linphone ignores it), set per account inside that account's `proxy_N` section: its outside-line prefix, for example `9`. Up to 4 characters from `0-9 * #`; an empty value means none, which also overrides the file default below. Put in front of numbers with 10 digits (or 1 and 10 digits) only; extensions like 7001 and codes like *97 dial as they are, and the call history keeps the number without it. Example: `<entry name="l1ne_outbound_prefix">9</entry>` |
 | `l1ne/outbound_prefix` | L1ne's own section: a default prefix for every account in the file that has no `l1ne_outbound_prefix` of its own. Same rules. Example: `<section name="l1ne"><entry name="outbound_prefix">9</entry></section>` |
-| `l1ne/push_key` | L1ne's own section: the PBX push key for every account in the file (docs/PUSH.md); `l1ne/push` = `0` turns push off for all of them. The key is kept in the Keychain or Keystore |
-| `proxy_N/l1ne_push_key`, `proxy_N/l1ne_push` | that one account's own push key, or `0` to turn push off for it |
+| `l1ne/push_key` | L1ne's own section: one push key for every account in the file. Only for a file with a single extension: a file for several extensions must use `proxy_N/l1ne_push_key` (a key shared by many phones would let each of them wake the others; docs/PUSH.md). `l1ne/push` = `0` turns push off for all of them |
+| `proxy_N/l1ne_push_key`, `proxy_N/l1ne_push` | that one account's own push key (its per-extension key, never the PBX master key), or `0` to turn push off for it. The key is kept in the Keychain or Keystore |
 | `ha1` only | account added without a secret |
 
 The review screen shows each account with its own switch; nothing is forced. Fixtures: `tests/fixtures/linphone-provision.xml`.

@@ -29,18 +29,18 @@ Off says plainly in the app that calls will not arrive while L1ne is closed or s
 
 ### The key in the setup file (`l1ne-config:`)
 
-The key reaches the phone in the same setup data the app already reads (a Linphone-style XML file behind an `l1ne-config:` or `linphone-config:` link or QR code), so a person who scans it types nothing:
+The per-extension key reaches the phone in the same setup data the app already reads (a Linphone-style XML file behind an `l1ne-config:` or `linphone-config:` link or QR code), so a person who scans it types nothing:
 ```xml
-<section name="l1ne">
-  <entry name="push_key">THE-PBX-PUSH-KEY</entry>      <!-- for every account in the file; <entry name="push">0</entry> turns push off for all of them -->
-</section>
 <section name="proxy_0">
   ...
-  <entry name="l1ne_push_key">ANOTHER-KEY</entry>        <!-- optional: this account's own key -->
+  <entry name="l1ne_push_key">EXT-KEY</entry>            <!-- this extension's own key: SHA1(master + ":ext:" + extension), never the master -->
   <entry name="l1ne_push">0</entry>                      <!-- optional: push off for this account -->
 </section>
+<section name="l1ne">
+  <entry name="push">0</entry>                           <!-- optional: push off for every account in the file -->
+</section>
 ```
-Linphone ignores these entries. The key is kept in the Keychain or Keystore, never in the account list. A setup file with the key is a secret: serve it only over https, to the people who should have it.
+Linphone ignores these entries. The key is kept in the Keychain or Keystore, never in the account list. A setup file with the key is a secret (it also holds the SIP password): serve it only over https, to the people who should have it.
 
 ## Wake sequence
 
@@ -119,13 +119,16 @@ The UnifiedPush message is not read: any message is a wake-up. Its content is th
 
 ## One hook for the whole PBX (the easy way)
 
-Wiring a webhook per extension does not scale, so the apps can work the wake-up address out themselves. The PBX owner holds **one push key** (a long random string, at least 20 characters, for example `openssl rand -hex 16`).
-For an extension `E` the **push id** is `SHA1(key + ":id:" + E)` and the **secret** is `SHA1(key + ":secret:" + E)`, both as 40 lowercase hex digits. In L1ne the account's Push setting is **PBX push key**: enter the key once and the
-app registers those two values with the relay (the relay accepts an id and secret chosen by the phone: `relay/README.md`). The PBX computes the same two values for whichever extension is being called, so **one generic hook serves every extension**,
-with nothing to copy per extension. The extension is the account's username, as the PBX sees it in the dialplan (`${EXTEN}`).
+Wiring a hook per extension does not scale, so the apps can work the wake-up address out themselves. The PBX owner holds one **master key** (a long random string, for example `openssl rand -hex 16`) that **never leaves the PBX**.
+Each extension `E` gets its own **push key**: `ext_key = SHA1(master + ":ext:" + E)`. That per-extension key is what goes to that extension's phone (in its setup file, see below, or pasted once). From it, the phone works out
+its **push id** `SHA1(ext_key + ":id:" + E)` and its **secret** `SHA1(ext_key + ":secret:" + E)` (40 lowercase hex digits each) and registers them with the relay (which accepts an id and secret chosen by the phone: `relay/README.md`).
+The PBX computes the same three values for whichever extension is being called, so **one generic hook serves every extension**, with nothing to copy per extension. `E` is the account's username, as the PBX sees it in the dialplan (`${EXTEN}`).
 
-The relay still sees only the derived values: never the key and never an extension number. Anyone who knows the key can wake any phone on that PBX (a wake-up carries no caller and no content, and is rate limited), so keep it private.
-A leak of one extension's id and secret reveals nothing about the others or the key.
+**Why the phone gets a per-extension key and never the master:** with the master key a user could work out every other extension's id and secret and wake that phone, delete its record, or replace its push token with their own
+(so the victim is no longer woken and the attacker sees when it is called). A per-extension key lets a phone derive only its own id and secret, and it cannot be turned into the master or into another extension's key.
+Put differently: the master key must never be in a setup file, a chat or a screenshot; only `ext_key` values go to phones. A leaked `ext_key` affects that one extension.
+
+The relay still sees only the derived id and secret: never a key and never an extension number.
 
 The hook, as an Asterisk dialplan sketch (**not yet run against a real PBX**). It wakes the phone only when the extension has no registered contact (so phones that keep their own registration alive cost nothing),
 then gives it up to 15 seconds to register before the call goes on. Call it with `Gosub(l1ne-push-wake,s,1(${EXTEN}))` ahead of the `Dial()`; in FreePBX put the context in a custom file and the call in a pre-dial hook:
@@ -134,9 +137,10 @@ then gives it up to 15 seconds to register before the call goes on. Call it with
 [l1ne-push-wake]
 exten => s,1,Set(EXT=${ARG1})
  same => n,GotoIf($["${PJSIP_DIAL_CONTACTS(${EXT})}" != ""]?done)               ; already registered: nothing to do
- same => n,Set(PUSHKEY=YOUR-PBX-PUSH-KEY)
- same => n,Set(WID=${SHA1(${PUSHKEY}:id:${EXT})})
- same => n,Set(WSEC=${SHA1(${PUSHKEY}:secret:${EXT})})
+ same => n,Set(MASTER=YOUR-MASTER-KEY)
+ same => n,Set(EXTKEY=${SHA1(${MASTER}:ext:${EXT})})                             ; the key this extension's phone holds
+ same => n,Set(WID=${SHA1(${EXTKEY}:id:${EXT})})
+ same => n,Set(WSEC=${SHA1(${EXTKEY}:secret:${EXT})})
  same => n,Set(CURLOPT(httpheader)=Authorization: Bearer ${WSEC})
  same => n,Set(WOKE=${CURL(https://push.l1ne.livenet.host/v1/wake/${WID},)})   ; a POST (the second argument is the body)
  same => n,Set(TRIES=0)
