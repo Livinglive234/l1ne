@@ -70,7 +70,7 @@ On Asterisk and FreePBX the dialplan snippet fires the webhook, then holds the c
 A hosted proxy that keeps registrations alive for sleeping phones must hold each user's SIP credentials and sees call
 signalling (the Zoiper/Groundwire model). LiveNet will not run one: it would make the project a custodian of other
 people's logins, with the breach, deletion and privacy-law obligations that come with that, and the project cannot take
-those on. Anyone who wants zero PBX setup can run the proxy themselves (mode 3), where they hold their own credentials
+those on. Anyone who wants zero PBX setup can run the proxy themselves, where they hold their own credentials
 and LiveNet holds none. Revisit only if that changes. The App Store privacy label stays "Data Not Collected".
 
 ## Apple requirements that shape the build
