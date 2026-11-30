@@ -25,9 +25,12 @@ class Push(private val app: L1neApplication) {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    /** The transport this phone uses. UnifiedPush unless FCM was chosen and this build has it. */
+    /** The transport this phone uses. In the Google edition Google's push, unless a UnifiedPush app was chosen on purpose; otherwise UnifiedPush (the only way without Google's libraries). */
     var transport: PushTransport
-        get() = if (prefs.getString("transport", "") == "fcm" && FcmBridge.available) PushTransport.FCM else PushTransport.UNIFIEDPUSH
+        get() = when (prefs.getString("transport", "")) {
+            "unifiedpush" -> PushTransport.UNIFIEDPUSH
+            else -> if (FcmBridge.available) PushTransport.FCM else PushTransport.UNIFIEDPUSH
+        }
         set(v) { prefs.edit().putString("transport", v.wire).apply(); registerTransport() }
 
     /** The address this phone is reached at through the current transport, or "" until the distributor or Google has given one. */
