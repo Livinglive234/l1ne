@@ -3,6 +3,18 @@
 Wakes a sleeping phone for an incoming call. Read [docs/PUSH.md](../docs/PUSH.md) first: it says why the relay exists and what it may keep (a push id, a device token or
 UnifiedPush endpoint, a hash of a secret, two dates; nothing about calls, people or servers, and no request logs).
 
+## Which apps can use this relay
+
+**The official L1ne apps (the builds in the GitHub releases, and later TestFlight and the Play Store) will NOT work with a relay you run yourself, except one case:**
+
+- **iPhone** (release builds, TestFlight, the App Store): always uses the project's own relay. Only the holder of the app's Apple push key can wake an iPhone for this app, and that key is not something a self-hosted relay can have.
+  There is no relay setting in the app, and pointing a relay of your own at it would register and then never wake the phone.
+- **Android, Google edition** (`-google` APKs, and a Play Store build if there ever is one): the same, for the same reason: only the project holds the Firebase key for this app. It always uses the project's relay.
+- **Android, main APK (UnifiedPush, no Google code)**: this one needs no key of the project's, so an account can name a relay of its own (Account settings, Push) and it will work with this relay or any other that speaks the interface below.
+
+So this relay is for: people who build **their own copy of the apps** (with their own Apple push key or Firebase project, and their own relay address: `l1ne.relay` for Android, `L1neDefaultRelay` for iOS), and people on the UnifiedPush Android build who want
+their own. Running it does not give the official iPhone or Google apps a second relay to choose from.
+
 Three ways to reach a phone, each switched on by giving the relay what it needs:
 
 | Platform | Phone | Settings |
