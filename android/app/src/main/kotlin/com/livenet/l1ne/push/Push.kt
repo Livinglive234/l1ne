@@ -90,7 +90,15 @@ class Push(private val app: L1neApplication) {
         val addr = address
         if (addr.isEmpty()) { say(a.id, if (transport == PushTransport.UNIFIEDPUSH) "Install a push app (such as ntfy) and choose it in Settings, Push." else "Waiting for Google to give this phone a push address."); return }
         val known = prefs.getString("sent.${a.id}", "")
-        if (a.pushMode == PushMode.KEY) { syncDerived(a, relay, addr, secret, known ?: ""); return }
+        val key = app.store.secret("pushkey.${a.id}").trim()
+        if (key.isNotEmpty()) {                                                          // a PBX push key: the id and the secret are worked out from it
+            if (!com.livenet.l1ne.core.PushKey.usable(key)) { say(a.id, "The PBX push key is too short (at least ${com.livenet.l1ne.core.PushKey.MIN_LENGTH} characters)."); return }
+            syncDerived(a, relay, addr, key, secret, known ?: ""); return
+        }
+        if (prefs.getBoolean("derived.${a.id}", false) && a.pushId.isNotEmpty()) {          // the key was taken away: the record made from it goes, and the account gets its own
+            if (secret.isNotEmpty()) runCatching { RelayClient.delete(relay, a.pushId, secret) }
+            forget(a); prefs.edit().remove("derived.${a.id}").apply(); syncOne(app.store.account(a.id) ?: return); return
+        }
         try {
             if (a.pushId.isEmpty() || secret.isEmpty()) {
                 val r = RelayClient.register(relay, transport.relayPlatform, addr)
@@ -104,29 +112,27 @@ class Push(private val app: L1neApplication) {
         } catch (f: RelayClient.Failure) { say(a.id, f.text) }
     }
     /** The PBX-key mode: the id and the secret come from the key and the extension, not from the relay. The PBX computes the same two values, so its one hook reaches every extension. */
-    private fun syncDerived(a: Account, relay: String, addr: String, stored: String, known: String) {
-        val key = app.store.secret("pushkey.${a.id}")
-        if (!com.livenet.l1ne.core.PushKey.usable(key)) { say(a.id, "Enter the PBX push key (at least ${com.livenet.l1ne.core.PushKey.MIN_LENGTH} characters)."); return }
+    private fun syncDerived(a: Account, relay: String, addr: String, key: String, stored: String, known: String) {
         val id = com.livenet.l1ne.core.PushKey.pushId(key, a.username); val sec = com.livenet.l1ne.core.PushKey.secret(key, a.username)
         try {
             if (a.pushId.isNotEmpty() && a.pushId != id && stored.isNotEmpty()) runCatching { RelayClient.delete(relay, a.pushId, stored) }          // the key or the extension changed: the old record goes
             if (a.pushId != id || stored != sec || known != transport.wire + addr) {
                 RelayClient.registerChosen(relay, transport.relayPlatform, addr, id, sec)
-                app.store.putSecret("push.${a.id}", sec); prefs.edit().putString("sent.${a.id}", transport.wire + addr).apply()
+                app.store.putSecret("push.${a.id}", sec); prefs.edit().putString("sent.${a.id}", transport.wire + addr).putBoolean("derived.${a.id}", true).apply()
                 app.store.save(app.store.account(a.id)?.copy(pushId = id) ?: return, null)
             }
             say(a.id, "Registered. The PBX's push hook can wake this phone.")
         } catch (f: RelayClient.Failure) { say(a.id, f.text) }
     }
     private fun forget(a: Account) {
-        app.store.putSecret("push.${a.id}", ""); prefs.edit().remove("sent.${a.id}").apply()
+        app.store.putSecret("push.${a.id}", ""); prefs.edit().remove("sent.${a.id}").remove("derived.${a.id}").apply()
         app.store.account(a.id)?.let { app.store.save(it.copy(pushId = ""), null) }
     }
     /** The account is being removed: the relay forgets its record too. */
     fun removeAccount(a: Account) {
         val relay = relayFor(a); val secret = app.store.secret("push.${a.id}")
         if (a.pushId.isNotEmpty() && relay != null && secret.isNotEmpty()) io.execute { runCatching { RelayClient.delete(relay, a.pushId, secret) } }
-        prefs.edit().remove("sent.${a.id}").apply()
+        prefs.edit().remove("sent.${a.id}").remove("derived.${a.id}").apply(); app.store.putSecret("pushkey.${a.id}", "")
     }
     /** For the account editor: the wake-up address and the secret to put in the PBX webhook or your own proxy; null until the account is registered. */
     fun wakeInfo(a: Account): Pair<String, String>? {

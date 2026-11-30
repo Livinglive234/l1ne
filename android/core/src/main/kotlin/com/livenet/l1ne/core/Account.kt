@@ -30,8 +30,8 @@ data class Account(
     val username: String = "",
     val authUser: String = "",
     val contactsUrl: String = "",
-    /** Push (docs/PUSH.md): how a call reaches this account while L1ne is closed. NONE by default. WEBHOOK: the PBX calls the wake-up address when a call arrives. PROXY: your own proxy does. */
-    val pushMode: PushMode = PushMode.NONE,
+    /** Push (docs/PUSH.md): whether a call wakes this phone while L1ne is closed. On by default. */
+    val pushMode: PushMode = PushMode.ON,
     /** The relay this account is registered with, e.g. https://push.example.org (empty: not chosen yet). */
     val pushRelay: String = "",
     /** The id the relay gave this account; the wake-up address is <relay>/v1/wake/<pushId>. The secret is kept in the Keystore. */

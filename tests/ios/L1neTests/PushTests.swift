@@ -31,13 +31,27 @@ final class PushTests: XCTestCase {
     }
     func testTheWakeAddressIsTheRelayPlusThePushId() { XCTAssertEqual(RelayURL.wake("https://push.example.org/", "abc"), "https://push.example.org/v1/wake/abc") }
 
-    func testAnAccountHasNoPushUntilItIsTurnedOnAndOldSavedAccountsLoad() throws {
-        XCTAssertEqual(Account().pushMode, .none); XCTAssertEqual(Account().pushRelay, ""); XCTAssertEqual(Account().pushId, "")
-        var a = Account(); a.pushMode = .webhook; a.pushRelay = "https://push.example.org"; a.pushId = "id1"
+    func testAnAccountHasPushOnByDefaultAndOldSavedAccountsLoad() throws {
+        XCTAssertEqual(Account().pushMode, .on); XCTAssertEqual(Account().pushRelay, ""); XCTAssertEqual(Account().pushId, "")
+        var a = Account(); a.pushMode = .none; a.pushRelay = "https://push.example.org"; a.pushId = "id1"
         let back = try JSONDecoder().decode(Account.self, from: JSONEncoder().encode(a))
-        XCTAssertEqual(back.pushMode, .webhook); XCTAssertEqual(back.pushRelay, "https://push.example.org"); XCTAssertEqual(back.pushId, "id1")
-        let old = try JSONDecoder().decode(Account.self, from: Data(#"{"username":"7100","pushGateway":"x"}"#.utf8))
-        XCTAssertEqual(old.pushMode, .none); XCTAssertEqual(old.username, "7100")
+        XCTAssertEqual(back.pushMode, .none); XCTAssertEqual(back.pushRelay, "https://push.example.org"); XCTAssertEqual(back.pushId, "id1")
+        for old in ["webhook", "proxy", "key", "on"] { XCTAssertEqual(try JSONDecoder().decode(Account.self, from: Data("{\"pushMode\":\"\(old)\"}".utf8)).pushMode, .on, old) }
+        let older = try JSONDecoder().decode(Account.self, from: Data(#"{"username":"7100","pushGateway":"x"}"#.utf8))
+        XCTAssertEqual(older.pushMode, .on); XCTAssertEqual(older.username, "7100")
+    }
+    private func config(_ l1ne: String, _ p0: String = "", _ p1: String = "") -> Data {
+        Data(("<config><section name=\"l1ne\">\(l1ne)</section><section name=\"proxy_0\"><entry name=\"reg_identity\">sip:7100@pbx.example.com</entry>\(p0)</section><section name=\"auth_info_0\"><entry name=\"username\">7100</entry><entry name=\"passwd\">pw</entry></section>" +
+              "<section name=\"proxy_1\"><entry name=\"reg_identity\">sip:7101@pbx.example.com</entry>\(p1)</section><section name=\"auth_info_1\"><entry name=\"username\">7101</entry><entry name=\"passwd\">pw</entry></section></config>").utf8)
+    }
+    func testASetupFileCanCarryThePbxPushKeyForEveryAccountOrOneOrNone() throws {
+        let all = try Provisioning.parse(xml: config("<entry name=\"push_key\">pbx-push-key-0123456789abcdef</entry>"))
+        XCTAssertEqual(all.accounts.map(\.pushKey), ["pbx-push-key-0123456789abcdef", "pbx-push-key-0123456789abcdef"]); XCTAssertTrue(all.accounts.allSatisfy { $0.account.pushMode == .on })
+        let none = try Provisioning.parse(xml: config("")); XCTAssertTrue(none.accounts.allSatisfy { $0.pushKey.isEmpty && $0.account.pushMode == .on })
+        let mixed = try Provisioning.parse(xml: config("<entry name=\"push_key\">pbx-push-key-0123456789abcdef</entry>", "<entry name=\"l1ne_push_key\">another-key-0123456789abcdefgh</entry>", "<entry name=\"l1ne_push\">0</entry>"))
+        XCTAssertEqual(mixed.accounts[0].pushKey, "another-key-0123456789abcdefgh"); XCTAssertEqual(mixed.accounts[1].account.pushMode, .none); XCTAssertEqual(mixed.accounts[1].pushKey, "")
+        XCTAssertTrue(try Provisioning.parse(xml: config("<entry name=\"push\">0</entry>")).accounts.allSatisfy { $0.account.pushMode == .none })
+        XCTAssertTrue(try Provisioning.parse(xml: config("<entry name=\"push_key\">short</entry>")).notes.contains { $0.contains("too short") })
     }
 
     func testTheLedgerHandsEachWakeToOneInviteInTheOrderTheyCame() {

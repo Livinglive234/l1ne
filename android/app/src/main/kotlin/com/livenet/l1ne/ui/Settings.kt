@@ -394,29 +394,25 @@ fun AccountEditorScreen(id: String?, onSubmit: ((Account, String) -> Unit)? = nu
                 FooterText("L1ne uses one STUN server for all accounts: the first account that sets one.")
                 SectionHeader("Push")
                 val pushStatus by app.push.status.collectAsState(); val savedAccounts by app.store.accounts.collectAsState(); val savedAcc = savedAccounts.firstOrNull { it.id == a.id }
-                Card { @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(a.pushMode == PushMode.NONE, { a = a.copy(pushMode = PushMode.NONE) }, label = { Text("None") })
-                        FilterChip(a.pushMode == PushMode.KEY, { a = a.copy(pushMode = PushMode.KEY) }, label = { Text("PBX push key") })
-                        FilterChip(a.pushMode == PushMode.WEBHOOK, { a = a.copy(pushMode = PushMode.WEBHOOK) }, label = { Text("PBX webhook") })
-                        FilterChip(a.pushMode == PushMode.PROXY, { a = a.copy(pushMode = PushMode.PROXY) }, label = { Text("Own proxy") }) }
-                    if (a.pushMode != PushMode.NONE) {
+                val hasKey = pushKey.isNotBlank() || app.store.secret("pushkey.${a.id}").isNotEmpty()
+                Card {
+                    SwitchRow("Wake this phone for calls", a.pushMode == PushMode.ON) { a = a.copy(pushMode = if (it) PushMode.ON else PushMode.NONE) }
+                    if (a.pushMode == PushMode.ON) {
+                        RowDivider()
+                        Secret(if (app.store.secret("pushkey.${a.id}").isNotEmpty()) "PBX push key (saved: type to change)" else "PBX push key (from your PBX; may come with the setup link)", pushKey) { pushKey = it }
                         if (app.push.relayEditable) Field("Relay address (empty: ${app.push.defaultRelay.removePrefix("https://")})", a.pushRelay, { a = a.copy(pushRelay = it) }, KeyboardType.Uri)
-                        else Text("Uses ${app.push.defaultRelay.removePrefix("https://")}: Google's push can only be sent from there.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted)
-                        if (a.pushMode == PushMode.KEY) Secret(if (app.store.secret("pushkey.${a.id}").isNotEmpty()) "PBX push key (saved: type to change)" else "PBX push key", pushKey) { pushKey = it }
+                        if (app.store.secret("pushkey.${a.id}").isNotEmpty()) { RowDivider(); NavRow("Remove the saved PBX push key", icon = Icons.Filled.Delete, danger = true) { app.store.putSecret("pushkey.${a.id}", ""); pushKey = ""; app.push.sync() } }
                         val st = pushStatus[a.id].orEmpty(); if (st.isNotEmpty()) Text(st, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = if (st.startsWith("Registered")) L1neColors.Brand else L1neColors.Muted)
-                        savedAcc?.takeIf { it.pushMode != PushMode.KEY }?.let { app.push.wakeInfo(it) }?.let { (url, secret) ->
+                        savedAcc?.takeIf { !hasKey }?.let { app.push.wakeInfo(it) }?.let { (url, secret) ->
                             val clip = androidx.compose.ui.platform.LocalClipboardManager.current
                             RowDivider(); NavRow("Copy the wake-up address", value = url, icon = Icons.Filled.ContentCopy) { clip.setText(androidx.compose.ui.text.AnnotatedString(url)) }
                             RowDivider(); NavRow("Copy the secret", icon = Icons.Filled.ContentCopy) { clip.setText(androidx.compose.ui.text.AnnotatedString(secret)) }
                         }
                     } }
-                FooterText(when (a.pushMode) {
-                    PushMode.NONE -> "Off. Calls only arrive while L1ne is running (see \"Keep running\" in Settings). With push, a sleeping phone is woken for a call without keeping L1ne running."
-                    PushMode.KEY -> "The easy way: your PBX has one push key and one hook for every extension (the setup is in docs/PUSH.md). Enter the key here once; this phone's wake-up address and secret are worked out from it and the extension number, so nothing is copied per extension. The relay never sees the key or the extension."
-                    PushMode.WEBHOOK -> "Your PBX calls the wake-up address when a call arrives for this account (the snippet is in docs/PUSH.md), sending the secret as a Bearer token. The relay only ever sees a push address and a random call id: no caller, no number, no server name."
-                    PushMode.PROXY -> "Your own proxy calls the wake-up address when a call arrives, with the secret as a Bearer token. The relay only ever sees a push address and a random call id."
-                })
-                if (a.pushMode != PushMode.NONE) FooterText("The phone needs a push app (such as ntfy) or, in the Google edition, Google's push: Settings, Push. Turning push off removes this account from the relay at once.")
+                FooterText(if (a.pushMode == PushMode.NONE) "Off. Calls only arrive while L1ne is running (see \"Keep running\" in Settings). With push, a sleeping phone is woken for a call without keeping L1ne running."
+                    else if (hasKey) "Your PBX has one push key and one hook for every extension (docs/PUSH.md). This phone's wake-up address and secret are worked out from the key and the extension number, so nothing is copied per extension. The relay never sees the key or the extension."
+                    else "With a PBX push key (from the person who runs your PBX; a setup link can carry it) nothing else is needed. Without one, copy the wake-up address and the secret into a hook on your PBX or your own proxy. The relay only ever sees a push address and a random call id: no caller, no number, no server name.")
+                if (a.pushMode == PushMode.ON) FooterText("The phone needs a push app (such as ntfy) or, in the Google edition, Google's push: Settings, Push. Turning push off removes this account from the relay at once.")
                 Spacer(Modifier.height(16.dp)); Card { NavRow("Remove account", icon = Icons.Filled.Delete, danger = true) { confirmRemove = true } }
             }
         }
@@ -480,6 +476,7 @@ fun LinkDialog(initial: String?, autoScan: Boolean = false, onClose: () -> Unit)
                 if (failed.isNotEmpty()) { chosen.forEach { app.engine.unregister(it.account.id) }; failures = failed; return@launch }
                 var first: Account? = null
                 for (p in chosen) { var acc = p.account; if (r.contactsUrl != null && importContacts) acc = acc.copy(contactsUrl = r.contactsUrl!!)
+                    if (p.pushKey.isNotEmpty()) app.store.putSecret("pushkey.${acc.id}", p.pushKey)         // the PBX push key from the setup file: stored before the save, which starts the registration
                     app.store.save(acc, secretOf(p)); if (first == null) first = acc }       // already registered by the check above
                 if (importContacts && !app.directories.directoryEnabled && r.contactsUrl != null) (first ?: app.store.selected)?.let { acc ->
                     val link = com.livenet.l1ne.data.DirectorySource(kind = com.livenet.l1ne.data.DirKind.VCARD_LINK, name = "PBX contacts", url = r.contactsUrl!!, interval = com.livenet.l1ne.data.SyncInterval.ON_OPEN, accountID = acc.id)

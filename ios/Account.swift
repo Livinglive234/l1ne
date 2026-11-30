@@ -20,11 +20,12 @@ struct Account: Codable, Identifiable, Equatable {
     var username = ""
     var authUser = ""                 // blank = same as username
     var contactsURL = ""              // where its contacts were last imported from (manual re-import only)
-    /// Push (docs/PUSH.md): how a call reaches this account while L1ne is closed. none by default. webhook: the PBX calls the wake-up address when a call arrives. proxy: your own proxy does.
-    enum PushMode: String, Codable, CaseIterable { case none, webhook, proxy
-        /// One key for the whole PBX: the wake-up address and secret of every extension are derived from it (PushKey), so the PBX needs one hook, not one per extension.
-        case key }
-    var pushMode = PushMode.none
+    /// Push (docs/PUSH.md): whether a call wakes this iPhone while L1ne is closed. On by default. With a PBX push key the PBX's one hook serves every extension; without one the account gets its own
+    /// wake-up address and secret to put in a hook or a proxy. (Older versions also saved "webhook", "proxy" and "key": all of them mean on.)
+    enum PushMode: String, Codable { case none, on
+        init(from d: Decoder) throws { self = (try d.singleValueContainer().decode(String.self)) == "none" ? .none : .on }
+    }
+    var pushMode = PushMode.on
     var pushRelay = ""                // the relay this account is registered with, e.g. https://push.example.org (empty: not chosen yet)
     var pushId = ""                   // the id the relay gave this account; the wake-up address is <relay>/v1/wake/<pushId>. The secret lives in the Keychain
     var dialStripPrefix = ""          // dial rules: remove this, then add dialAddPrefix

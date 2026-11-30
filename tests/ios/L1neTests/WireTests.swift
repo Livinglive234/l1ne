@@ -42,6 +42,7 @@ final class WireTests: XCTestCase {
         a.label = "mock \(user)"; a.domain = host; a.username = user
         a.media = media; a.mediaMandatory = false
         a.changeTransport(to: transport)                  // 5060 for TCP and UDP
+        a.pushMode = .none                                // push is on for a new account in the app; the tests that are about push turn it on
         build(&a)
         return a
     }
@@ -410,7 +411,7 @@ final class WireTests: XCTestCase {
     func testPushRegistersWithTheRelayAndFollowsTheAccount() throws {
         let push = PushManager.shared, relay = "http://\(host):8099/relay", t1 = String(repeating: "ab", count: 32), t2 = String(repeating: "cd", count: 32)
         push.onToken(""); _ = http("/relay-forget"); _ = http("/clear")
-        let a = account("7100") { $0.pushMode = .webhook; $0.pushRelay = relay }
+        let a = account("7100") { $0.pushMode = .on; $0.pushRelay = relay }
         push.onToken(t1)
         try waitServer("RELAY register platform=apns token=\(t1)")
         try waitFor("the account to hold its push id") { self.accounts.account(a.id)?.pushId.hasPrefix("mock-push-") == true }
@@ -438,7 +439,7 @@ final class WireTests: XCTestCase {
     func testPushWithThePbxKeyRegistersTheDerivedIdAndSecret() throws {
         let push = PushManager.shared, relay = "http://\(host):8099/relay", t1 = String(repeating: "ab", count: 32), t2 = String(repeating: "cd", count: 32), key = "pbx-push-key-0123456789abcdef"
         push.onToken(""); _ = http("/relay-forget"); _ = http("/clear")
-        let a = account("7100") { $0.pushMode = .key; $0.pushRelay = relay }
+        let a = account("7100") { $0.pushMode = .on; $0.pushRelay = relay }
         Keychain.set("short", for: a.id.uuidString + ".pushkey"); push.onToken(t1)
         try waitFor("the status to ask for a proper key") { push.status[a.id]?.contains("PBX push key") == true }
         Keychain.set(key, for: a.id.uuidString + ".pushkey"); push.sync()
@@ -451,10 +452,22 @@ final class WireTests: XCTestCase {
         var cur = accounts.account(a.id)!; cur.pushMode = .none; accounts.save(cur, secret: nil)
         try waitServer("RELAY delete \(id)"); try waitFor("the push id to go") { self.accounts.account(a.id)?.pushId == "" }
     }
+    // Taking the PBX key away: the record made from it goes, and the account registers on its own (an address and a secret to copy), as an account without a key does.
+    func testPushWithoutAKeyGetsItsOwnRecordAndTakingTheKeyAwayMovesIt() throws {
+        let push = PushManager.shared, relay = "http://\(host):8099/relay", t1 = String(repeating: "ab", count: 32), key = "pbx-push-key-0123456789abcdef"
+        push.onToken(""); _ = http("/relay-forget"); _ = http("/clear")
+        let a = account("7100") { $0.pushMode = .on; $0.pushRelay = relay }
+        Keychain.set(key, for: a.id.uuidString + ".pushkey"); push.onToken(t1)
+        let derived = PushKey.pushId(key, extension: "7100"); try waitServer("RELAY register-chosen \(derived)")
+        Keychain.delete(a.id.uuidString + ".pushkey"); push.sync()
+        try waitServer("RELAY delete \(derived)"); try waitServer("RELAY register platform=apns token=\(t1)")
+        try waitFor("an id of its own") { self.accounts.account(a.id)?.pushId.hasPrefix("mock-push-") == true }
+        XCTAssertNotNil(push.wakeInfo(accounts.account(a.id)!), "its own wake-up address and secret to copy")
+    }
     // a relay address that would send the secret in the clear is not used (the test build allows plain http only for a private address, so a public one proves the rule)
     func testPushRefusesARelayThatIsNotSecure() throws {
         let push = PushManager.shared; push.onToken(""); _ = http("/clear")
-        let a = account("7100") { $0.pushMode = .webhook; $0.pushRelay = "http://push.example.org" }
+        let a = account("7100") { $0.pushMode = .on; $0.pushRelay = "http://push.example.org" }
         push.onToken(String(repeating: "ef", count: 32))
         try waitFor("the status to say what is wrong") { push.status[a.id]?.contains("not a usable relay address") == true }
         pause(0.5); XCTAssertFalse(serverSaw("RELAY register"), "nothing was sent")

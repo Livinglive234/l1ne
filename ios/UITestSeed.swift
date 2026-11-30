@@ -12,10 +12,10 @@ enum UITestSeed {
         ContactsStore.shared.removeAll(); MessageStore.shared.removeAll(); CallLogStore.shared.removeAll()
 
         if ProcessInfo.processInfo.environment["L1NE_UITEST_SEED"] == "mock-zrtp" {       // tests/mock/run-ui-goclear.sh: one live account on the mock PBX (this Mac), ZRTP, with the switch to unencrypted allowed
-            var m = Account(); m.label = "Mock PBX"; m.domain = "127.0.0.1"; m.username = "7100"; m.media = .zrtp; m.mediaMandatory = false; m.zrtpAllowClear = true
+            var m = Account(); m.label = "Mock PBX"; m.domain = "127.0.0.1"; m.username = "7100"; m.media = .zrtp; m.mediaMandatory = false; m.zrtpAllowClear = true; m.pushMode = .none
             m.changeTransport(to: .tcp); accounts.save(m, secret: "secret"); return
         }
-        var a = Account(); a.label = "Screen test"; a.domain = "pbx.test"; a.username = "7100"; a.enabled = false
+        var a = Account(); a.pushMode = .none; a.label = "Screen test"; a.domain = "pbx.test"; a.username = "7100"; a.enabled = false
         accounts.save(a, secret: "x")
         _ = ContactsStore.shared.add(name: "Alice Archer", address: "alice@pbx.test", account: a.id)
         _ = ContactsStore.shared.add(name: "Bob Brandt", address: "bob@pbx.test", account: a.id)

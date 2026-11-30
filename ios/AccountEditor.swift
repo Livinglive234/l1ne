@@ -7,6 +7,8 @@ struct AccountEditor: View {
     @EnvironmentObject var store: AccountStore
     @ObservedObject private var push = PushManager.shared
     @State private var pushKey = ""
+    @State private var savedPushKey = false
+    private var hasPushKey: Bool { savedPushKey || !pushKey.trimmingCharacters(in: .whitespaces).isEmpty }
     @Environment(\.dismiss) private var dismiss
     @State var account: Account
     /// For a new account: hand it to the welcome screen's login check instead of saving it directly (an account the PBX won't register is never kept).
@@ -50,7 +52,7 @@ struct AccountEditor: View {
                         store.removeCompletely(account.id, engine: engine); dismiss()
                     }
                 } message: { Text("Its chats and call history on this phone are deleted too.") }
-                .onAppear { secret = ""; turnSecret = "" }
+                .onAppear { secret = ""; turnSecret = ""; savedPushKey = Keychain.get(account.id.uuidString + ".pushkey") != nil }
                 .alert("Turn on auto answer?", isPresented: Binding(get: { pendingAuto == "on" }, set: { if !$0 && pendingAuto == "on" { pendingAuto = nil } })) {
                     Button("Turn on", role: .destructive) { account.autoAnswer = true; pendingAuto = nil }
                     Button("Cancel", role: .cancel) { pendingAuto = nil }
@@ -229,25 +231,21 @@ struct AccountEditor: View {
             .listRowBackground(Theme.surface)
 
             Section {
-                Picker("Push", selection: $account.pushMode) {
-                    Text("None").tag(Account.PushMode.none)
-                    Text("PBX push key").tag(Account.PushMode.key)
-                    Text("PBX webhook").tag(Account.PushMode.webhook)
-                    Text("Own proxy").tag(Account.PushMode.proxy)
-                }
-                if account.pushMode != .none {
-                    if account.pushMode == .key { SecureField(Keychain.get(account.id.uuidString + ".pushkey") != nil ? "PBX push key (saved: type to change)" : "PBX push key", text: $pushKey) }
+                Toggle("Wake this iPhone for calls", isOn: Binding(get: { account.pushMode == .on }, set: { account.pushMode = $0 ? .on : .none }))
+                if account.pushMode == .on {
+                    SecureField(savedPushKey ? "PBX push key (saved: type to change)" : "PBX push key (from your PBX; may come with the setup link)", text: $pushKey)
+                    if savedPushKey { Button("Remove the saved PBX push key", role: .destructive) { Keychain.delete(account.id.uuidString + ".pushkey"); pushKey = ""; savedPushKey = false; push.sync() } }
                     if let st = push.status[account.id], !st.isEmpty { Text(st).font(.footnote).foregroundStyle(st.hasPrefix("Registered") ? Theme.brand : Theme.muted) }
-                    if account.pushMode != .key, let w = push.wakeInfo(store.account(account.id) ?? account) {
+                    if !hasPushKey, let w = push.wakeInfo(store.account(account.id) ?? account) {
                         Button("Copy the wake-up address") { UIPasteboard.general.string = w.url }
                         Button("Copy the secret") { UIPasteboard.general.string = w.secret }
                     }
                 }
             } header: { Text("Push") } footer: {
-                Text(account.pushMode == .key ? "The easy way: your PBX has one push key and one hook for every extension (the setup is in docs/PUSH.md). Enter the key here once; this iPhone's wake-up address and secret are worked out from it and the extension number, so nothing is copied per extension. The relay never sees the key or the extension."
-                     : account.pushMode == .none
-                     ? "Off. Calls only arrive while L1ne is open. With push, a locked iPhone is woken for a call. It needs a push relay."
-                     : (account.pushMode == .webhook ? "Your PBX calls the wake-up address when a call arrives for this account (the snippet is in docs/PUSH.md), sending the secret as a Bearer token. " : "Your own proxy calls the wake-up address when a call arrives, with the secret as a Bearer token. ")
+                Text(account.pushMode == .none
+                     ? "Off. Calls only arrive while L1ne is open. With push, a locked iPhone is woken for a call."
+                     : (hasPushKey ? "Your PBX has one push key and one hook for every extension (docs/PUSH.md). This iPhone's wake-up address and secret are worked out from the key and the extension number, so nothing is copied per extension. "
+                                   : "With a PBX push key (from the person who runs your PBX; a setup link can carry it) nothing else is needed. Without one, copy the wake-up address and the secret into a hook on your PBX or your own proxy. ")
                      + "Calls wake this iPhone through \(RelayURL.defaultRelay.replacingOccurrences(of: "https://", with: "")), the only server that can push to this app. It only ever sees a push token and a random call id: no caller, no number, no server name. Turning push off removes this account from the relay at once.")
             }
             .listRowBackground(Theme.surface)

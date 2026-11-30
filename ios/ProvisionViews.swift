@@ -152,6 +152,7 @@ struct ProvisionSheet: View {
             for p in chosen {
                 var a = p.account
                 if let c = r.contactsURL, importContacts { a.contactsURL = c }
+                if !p.pushKey.isEmpty { Keychain.set(p.pushKey, for: a.id.uuidString + ".pushkey") }          // the PBX push key from the setup file: stored before the save, which starts the registration
                 store.save(a, secret: secret(p))                        // already registered by the check above
                 if first == nil { first = a }
             }

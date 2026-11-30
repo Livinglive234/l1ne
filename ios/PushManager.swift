@@ -84,7 +84,16 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
         guard let relay else { say(a.id, "That is not a usable relay address."); return }
         guard !token.isEmpty else { say(a.id, "Waiting for Apple to give this iPhone a push token."); return }
         let sent = defaults.string(forKey: "push.sent." + a.id.uuidString) ?? ""
-        if a.pushMode == .key { await syncDerived(a, relay: relay, secret: secret, sent: sent); return }
+        let key = (Keychain.get(a.id.uuidString + ".pushkey") ?? "").trimmingCharacters(in: .whitespaces)
+        if !key.isEmpty {                                                       // a PBX push key: the id and the secret are worked out from it
+            guard PushKey.usable(key) else { say(a.id, "The PBX push key is too short (at least \(PushKey.minLength) characters)."); return }
+            await syncDerived(a, key: key, relay: relay, secret: secret, sent: sent); return
+        }
+        if defaults.bool(forKey: "push.derived." + a.id.uuidString), !a.pushId.isEmpty {          // the key was taken away: the record made from it goes, and the account gets its own
+            if !secret.isEmpty { try? await RelayClient.delete(relay: relay, pushId: a.pushId, secret: secret) }
+            forget(a); defaults.removeObject(forKey: "push.derived." + a.id.uuidString)
+            if let cur = store.account(a.id) { await syncOne(cur) }; return
+        }
         do {
             if a.pushId.isEmpty || secret.isEmpty {
                 let r = try await RelayClient.register(relay: relay, platform: "apns", token: token, sandbox: sandbox)
@@ -98,27 +107,25 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
         } catch let f as RelayClient.Failure { say(a.id, f.text) } catch { say(a.id, "The relay could not be reached.") }
     }
     /// The PBX-key mode: the id and the secret come from the key and the extension, not from the relay. The PBX computes the same two values, so its one hook reaches every extension.
-    private func syncDerived(_ a: Account, relay: String, secret stored: String, sent: String) async {
-        let key = Keychain.get(a.id.uuidString + ".pushkey") ?? ""
-        guard PushKey.usable(key) else { say(a.id, "Enter the PBX push key (at least \(PushKey.minLength) characters)."); return }
+    private func syncDerived(_ a: Account, key: String, relay: String, secret stored: String, sent: String) async {
         let id = PushKey.pushId(key, extension: a.username), sec = PushKey.secret(key, extension: a.username)
         do {
             if !a.pushId.isEmpty, a.pushId != id, !stored.isEmpty { try? await RelayClient.delete(relay: relay, pushId: a.pushId, secret: stored) }          // the key or the extension changed: the old record goes
             if a.pushId != id || stored != sec || sent != token {
                 try await RelayClient.registerChosen(relay: relay, platform: "apns", token: token, sandbox: sandbox, id: id, secret: sec)
-                Keychain.set(sec, for: a.id.uuidString + ".push"); defaults.set(token, forKey: "push.sent." + a.id.uuidString)
+                Keychain.set(sec, for: a.id.uuidString + ".push"); defaults.set(token, forKey: "push.sent." + a.id.uuidString); defaults.set(true, forKey: "push.derived." + a.id.uuidString)
                 if var cur = AccountStore.shared.account(a.id) { cur.pushId = id; AccountStore.shared.save(cur, secret: nil) }
             }
             say(a.id, "Registered. The PBX's push hook can wake this iPhone.")
         } catch let f as RelayClient.Failure { say(a.id, f.text) } catch { say(a.id, "The relay could not be reached.") }
     }
     private func forget(_ a: Account) {
-        Keychain.delete(a.id.uuidString + ".push"); defaults.removeObject(forKey: "push.sent." + a.id.uuidString)
+        Keychain.delete(a.id.uuidString + ".push"); defaults.removeObject(forKey: "push.sent." + a.id.uuidString); defaults.removeObject(forKey: "push.derived." + a.id.uuidString)
         if var cur = AccountStore.shared.account(a.id) { cur.pushId = ""; AccountStore.shared.save(cur, secret: nil) }
     }
     /// The account is being removed: the relay forgets its record too.
     func removeAccount(_ a: Account) {
-        defaults.removeObject(forKey: "push.sent." + a.id.uuidString)
+        defaults.removeObject(forKey: "push.sent." + a.id.uuidString); defaults.removeObject(forKey: "push.derived." + a.id.uuidString)
         guard !a.pushId.isEmpty, let relay = RelayURL.relay(for: a), let secret = Keychain.get(a.id.uuidString + ".push"), !secret.isEmpty else { return }
         Task { try? await RelayClient.delete(relay: relay, pushId: a.pushId, secret: secret) }
     }

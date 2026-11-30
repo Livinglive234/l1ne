@@ -7,6 +7,7 @@ enum Provisioning {
     struct Parsed: Equatable {
         var account: Account
         var secret: String
+        var pushKey = ""          // the PBX push key from the setup file (stored in the Keychain by whoever adds the account)
     }
     struct Result: Equatable {
         var accounts: [Parsed] = []
@@ -68,6 +69,9 @@ enum Provisioning {
         // L1ne's own settings, which Linphone ignores: a default for every account in the file in <section name="l1ne"><entry name="outbound_prefix">9</entry></section>,
         // and one account's own value (an empty one means none) as <entry name="l1ne_outbound_prefix">9</entry> inside its proxy_N section.
         let defaultPrefix = cleanPrefix(s["l1ne"]?["outbound_prefix"] ?? "")
+        // Push (docs/PUSH.md): <entry name="push_key"> in the l1ne section is the PBX push key for every account in the file, <entry name="push">0</entry> turns push off for them all, and
+        // l1ne_push_key / l1ne_push inside a proxy_N section are that one account's own. The key only ever reaches the phone this way, so nobody has to type it.
+        let defaultPushKey = (s["l1ne"]?["push_key"] ?? "").trimmingCharacters(in: .whitespaces), defaultPushOn = s["l1ne"]?["push"] != "0"
         let proxies = s.keys.filter { $0.hasPrefix("proxy_") }.sorted { idx($0) < idx($1) }
         let auths = s.keys.filter { $0.hasPrefix("auth_info_") }.map { s[$0]! }
 
@@ -111,7 +115,11 @@ enum Provisioning {
             }
             let mandatory = (s["sip"]?["media_encryption_mandatory"] ?? e["media_encryption_mandatory"] ?? "0")
             a.mediaMandatory = (mandatory == "1" || mandatory.lowercased() == "true")
-            result.accounts.append(Parsed(account: a, secret: secret))
+            let pushKey = (e["l1ne_push_key"] ?? defaultPushKey).trimmingCharacters(in: .whitespaces)
+            let pushOn = (e["l1ne_push"] ?? (defaultPushOn ? "1" : "0")) != "0"
+            a.pushMode = pushOn ? .on : .none
+            if pushOn, !pushKey.isEmpty, !PushKey.usable(pushKey) { result.notes.append("The push key for \(ident.user)@\(ident.domain) is too short (at least \(PushKey.minLength) characters): push will not work until it is fixed.") }
+            result.accounts.append(Parsed(account: a, secret: secret, pushKey: pushOn ? pushKey : ""))
         }
 
         if let c = s["misc"]?["contacts-vcard-list"], !c.isEmpty { result.contactsURL = c }

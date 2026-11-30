@@ -8,7 +8,7 @@ import android.content.Intent
 object DebugHooks {
     fun onStart(activity: Activity, intent: Intent, app: L1neApplication) {
         if (intent.getStringExtra("l1ne_seed") != "mock-zrtp") return
-        val m = com.livenet.l1ne.core.Account(label = "Mock PBX", domain = "10.0.2.2", username = "7100", media = com.livenet.l1ne.core.Media.ZRTP, mediaMandatory = false, zrtpAllowClear = true)
+        val m = com.livenet.l1ne.core.Account(label = "Mock PBX", domain = "10.0.2.2", username = "7100", media = com.livenet.l1ne.core.Media.ZRTP, mediaMandatory = false, zrtpAllowClear = true, pushMode = com.livenet.l1ne.core.PushMode.NONE)
             .withTransport(com.livenet.l1ne.core.Transport.TCP)
         app.store.accounts.value.filter { it.label == "Mock PBX" }.forEach { app.store.remove(it.id) }
         app.store.save(m, "secret")

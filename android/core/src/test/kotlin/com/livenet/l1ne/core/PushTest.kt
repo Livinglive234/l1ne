@@ -24,9 +24,9 @@ class PushTest {
     @Test fun theWakeAddressIsTheRelayPlusThePushId() {
         assertEquals("https://push.example.org/v1/wake/abc", RelayUrl.wakeUrl("https://push.example.org/", "abc"))
     }
-    @Test fun modesHaveWireNamesAndDefaultToNone() {
-        assertEquals(PushMode.WEBHOOK, PushMode.of("webhook")); assertEquals(PushMode.PROXY, PushMode.of("proxy")); assertEquals(PushMode.NONE, PushMode.of(null)); assertEquals(PushMode.NONE, PushMode.of("x"))
-        assertTrue(Account().pushMode == PushMode.NONE && Account().pushRelay.isEmpty() && Account().pushId.isEmpty(), "a new account has no push")
+    @Test fun pushIsOnByDefaultAndTheOldModeNamesMeanOn() {
+        assertEquals(PushMode.NONE, PushMode.of("none")); for (old in listOf("on", "webhook", "proxy", "key", "", null, "whatever")) assertEquals(PushMode.ON, PushMode.of(old), "$old")
+        assertTrue(Account().pushMode == PushMode.ON && Account().pushRelay.isEmpty() && Account().pushId.isEmpty(), "a new account has push on and nothing registered")
     }
     @Test fun theIdAndSecretOfAnExtensionAreDerivedFromThePbxKey() {
         val k = "pbx-push-key-0123456789abcdef"            // the same vectors are checked in Python (the relay test), Swift and the dialplan snippet

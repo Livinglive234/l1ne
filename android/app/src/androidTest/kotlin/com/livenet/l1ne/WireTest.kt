@@ -54,7 +54,7 @@ class WireTest {
 
     /** An account for the fake PBX, not saved anywhere. */
     private fun draft(user: String, transport: Transport = Transport.TCP, media: Media = Media.NONE, build: (Account) -> Account = { it }): Account =
-        build(Account(label = "mock $user", domain = host, username = user, media = media, mediaMandatory = false).withTransport(transport))
+        build(Account(label = "mock $user", domain = host, username = user, media = media, mediaMandatory = false, pushMode = com.livenet.l1ne.core.PushMode.NONE).withTransport(transport))         // push is on for a new account in the app; the tests that are about push turn it on
     private fun account(user: String, password: String = "secret", transport: Transport = Transport.TCP, media: Media = Media.NONE, build: (Account) -> Account = { it }): Account {
         val a = draft(user, transport, media, build); accounts.save(a, password); made += a; return a
     }
@@ -224,7 +224,7 @@ class WireTest {
         val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
         val relay = "http://$host:8099/relay"; val ep1 = "https://ntfy.example.org/up/one"; val ep2 = "https://ntfy.example.org/up/two"
         main { push.onUnregistered() }; http("/relay-forget")
-        val a = account("7100") { it.copy(pushMode = com.livenet.l1ne.core.PushMode.WEBHOOK, pushRelay = relay) }
+        val a = account("7100") { it.copy(pushMode = com.livenet.l1ne.core.PushMode.ON, pushRelay = relay) }
         main { push.onAddress(ep1) }
         waitServer("RELAY register platform=unifiedpush token=$ep1")
         waitFor("the account to hold its push id") { accounts.account(a.id)?.pushId?.startsWith("mock-push-") == true }
@@ -251,7 +251,7 @@ class WireTest {
         val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
         val relay = "http://$host:8099/relay"; val ep = "https://ntfy.example.org/up/keyed"; val key = "pbx-push-key-0123456789abcdef"
         main { push.onUnregistered() }; http("/relay-forget"); http("/clear")
-        val a0 = draft("7100", Transport.TCP, Media.NONE) { it.copy(pushMode = com.livenet.l1ne.core.PushMode.KEY, pushRelay = relay) }
+        val a0 = draft("7100", Transport.TCP, Media.NONE) { it.copy(pushMode = com.livenet.l1ne.core.PushMode.ON, pushRelay = relay) }
         accounts.putSecret("pushkey.${a0.id}", "short"); accounts.save(a0, "secret"); made += a0
         main { push.onAddress(ep) }
         waitFor("the status to ask for a proper key") { push.status.value[a0.id]?.contains("PBX push key") == true }
@@ -267,10 +267,23 @@ class WireTest {
         main { accounts.save(accounts.account(a0.id)!!.copy(pushMode = com.livenet.l1ne.core.PushMode.NONE), null); push.sync() }
         waitServer("RELAY delete $id"); waitFor("the push id to go") { accounts.account(a0.id)?.pushId == "" }
     }
+    // Taking the PBX key away: the record made from it goes, and the account registers on its own (an address and a secret to copy), as an account without a key does.
+    @Test fun pushWithoutAKeyGetsItsOwnRecordAndTakingTheKeyAwayMovesIt() {
+        val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
+        val relay = "http://$host:8099/relay"; val ep = "https://ntfy.example.org/up/own"; val key = "pbx-push-key-0123456789abcdef"
+        main { push.onUnregistered() }; http("/relay-forget"); http("/clear")
+        val a = draft("7100", Transport.TCP, Media.NONE) { it.copy(pushMode = com.livenet.l1ne.core.PushMode.ON, pushRelay = relay) }
+        accounts.putSecret("pushkey.${a.id}", key); accounts.save(a, "secret"); made += a; main { push.onAddress(ep) }
+        val derived = com.livenet.l1ne.core.PushKey.pushId(key, "7100"); waitServer("RELAY register-chosen $derived")
+        accounts.putSecret("pushkey.${a.id}", ""); main { push.sync() }
+        waitServer("RELAY delete $derived"); waitServer("RELAY register platform=unifiedpush token=$ep")
+        waitFor("an id of its own") { accounts.account(a.id)?.pushId?.startsWith("mock-push-") == true }
+        assertTrue(push.wakeInfo(accounts.account(a.id)!!) != null, "its own wake-up address and secret to copy")
+    }
     // a relay address that would send the secret in the clear is not used
     @Test fun pushRefusesARelayThatIsNotSecure() {
         val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
-        main { push.onUnregistered() }; http("/clear"); val a = account("7100") { it.copy(pushMode = com.livenet.l1ne.core.PushMode.WEBHOOK, pushRelay = "http://push.example.org") }
+        main { push.onUnregistered() }; http("/clear"); val a = account("7100") { it.copy(pushMode = com.livenet.l1ne.core.PushMode.ON, pushRelay = "http://push.example.org") }
         main { push.onAddress("https://ntfy.example.org/up/x") }
         waitFor("the status to say what is wrong") { push.status.value[a.id]?.contains("not a usable relay address") == true }
         Thread.sleep(500); assertFalse(serverSaw("RELAY register"), "nothing was sent")

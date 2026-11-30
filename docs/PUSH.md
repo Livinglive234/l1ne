@@ -13,32 +13,48 @@ iOS suspends a backgrounded app. A suspended app cannot renew its SIP registrati
 Apple VoIP push (PushKit), and only the holder of the app's APNs key can send one. Android can use FCM the same way,
 or keep using the foreground service.
 
-## Per-account push mode
+## Push per account: On by default
 
-Chosen when an account is added, changeable in the account editor. Default is **No push**.
+A new account has push **On**; the account editor has one switch, "Wake this phone for calls", and an optional **PBX push key** field. Off means calls only arrive while L1ne is running (the app says so plainly).
+What the PBX side looks like depends on whether the account has a key:
 
-| Mode | PBX setup | What LiveNet stores | Who holds the SIP login |
+| Setup | PBX side | What the relay stores | Who holds the SIP login |
 |---|---|---|---|
-| 1. No push | none | nothing | the phone only |
-| 2. PBX push key or webhook | one hook for the whole PBX (push key), or one snippet per extension (webhook) | push token + hashed webhook secret | the phone only |
-| 3. Own proxy | your own proxy calls the wake-up address | nothing but the token (relay) | the user's own proxy |
-| ~~4. Hosted registration proxy~~ | none | the SIP login and call signalling | **Decided against, see below** |
+| **PBX push key** (the easy way; it can come with the setup link, so nobody types it) | **one hook for the whole PBX** | push token + hashed secret (derived values only) | the phone only |
+| No key | the account shows its own wake-up address and secret to copy into a hook on the PBX or into your own proxy (one per extension) | push token + hashed secret | the phone only |
+| Your own proxy that keeps registrations alive | it calls the wake-up address, with or without a key | nothing but the token | the user's own proxy |
+| ~~Hosted registration proxy~~ | none | the SIP login and call signalling | **Decided against, see below** |
 
-Mode 1 says plainly in the app that calls will not arrive while L1ne is closed or suspended.
+Off says plainly in the app that calls will not arrive while L1ne is closed or suspended.
 
-## Wake sequence (modes 2 to 4)
+### The key in the setup file (`l1ne-config:`)
+
+The key reaches the phone in the same setup data the app already reads (a Linphone-style XML file behind an `l1ne-config:` or `linphone-config:` link or QR code), so a person who scans it types nothing:
+```xml
+<section name="l1ne">
+  <entry name="push_key">THE-PBX-PUSH-KEY</entry>      <!-- for every account in the file; <entry name="push">0</entry> turns push off for all of them -->
+</section>
+<section name="proxy_0">
+  ...
+  <entry name="l1ne_push_key">ANOTHER-KEY</entry>        <!-- optional: this account's own key -->
+  <entry name="l1ne_push">0</entry>                      <!-- optional: push off for this account -->
+</section>
+```
+Linphone ignores these entries. The key is kept in the Keychain or Keystore, never in the account list. A setup file with the key is a secret: serve it only over https, to the people who should have it.
+
+## Wake sequence
 
 1. A call arrives for the user's extension.
-2. The PBX (mode 2) or the user's own proxy (mode 3) calls the relay with the push ID.
+2. The PBX's hook or the user's own proxy calls the relay with the push ID.
 3. The relay sends an APNs VoIP push. It carries a call ID only; names and numbers are looked up by the app
    when the INVITE arrives, so neither the relay nor Apple sees them.
 4. The app must report an incoming call to CallKit straight away (Apple requirement), then re-registers.
 5. The INVITE is delivered and matched to the CallKit call by call ID. If the caller hangs up first, the app ends it.
 
-For mode 2 on Asterisk and FreePBX the dialplan snippet fires the webhook, then holds the call for up to about
+On Asterisk and FreePBX the dialplan snippet fires the webhook, then holds the call for up to about
 15 s until the contact re-registers, because Asterisk fails a dial instantly when the contact has expired.
 
-## Data rules for the relay (modes 2 to 4)
+## Data rules for the relay
 
 - Stored: push ID, device push token, hash of the webhook secret, creation date, last-seen date. Nothing else.
 - Never stored: SIP accounts, passwords, PBX addresses, extensions, phone numbers, names, contacts, call history.
@@ -84,8 +100,8 @@ its exact name: a wildcard for `*.livenet.host` does not cover `push.l1ne.livene
 - **The relay** (`relay/`, Python, self-hostable, Dockerfile): registers a phone, and on a wake-up sends the push by APNs VoIP, FCM or UnifiedPush. See [relay/README.md](../relay/README.md) for settings and
   the interface. Tests (`tests/relay/run.sh`) run it against fake APNs, FCM and UnifiedPush servers, and check the data rules: the stored record, no secret in the database, an event type as the
   only log, tokens that providers report dead deleted at once, the 60-day purge, rate limits, and that a relay on the open internet refuses a UnifiedPush endpoint that points at a private address.
-- **Per account** (Account editor, Push): None, PBX webhook or Own proxy, and the relay's address. L1ne registers the account with the relay and shows the **wake-up address** and the **secret**
-  to put in the PBX webhook or your proxy (a Bearer token). Turning push off, or removing the account, removes the record from the relay at once.
+- **Per account** (Account editor, Push): one switch, an optional PBX push key and (UnifiedPush only) the relay's address. L1ne registers the account with the relay; without a key it shows the **wake-up address** and the **secret**
+  to put in a hook or your proxy (a Bearer token). Turning push off, or removing the account, removes the record from the relay at once.
 - **A wake-up** shows the call right away and registers again; the SIP INVITE that follows is the call. On the iPhone the call is reported to CallKit first (a rule of iOS) as "Incoming call" and the
   INVITE takes it over; if the person answered or declined in the gap, that is applied to the INVITE; if no INVITE comes within 20 seconds the placeholder ends as unanswered.
 - **Plain http** to a relay is only accepted in debug builds and only for your own network; a release build needs https (the secret must not cross a network unprotected). For a relay at home put
@@ -132,7 +148,7 @@ exten => s,1,Set(EXT=${ARG1})
 ```
 (An extension that has not set up push is answered `404` by the relay, which does nothing harmful: the call just goes on after the wait.)
 
-## PBX webhook, one extension at a time (mode 2)
+## A hook for one extension (an account without a key)
 
 The PBX calls `POST <relay>/v1/wake/<push id>` with the header `Authorization: Bearer <secret>` when a call arrives for the extension. Any HTTP client does. For Asterisk and FreePBX this is a dialplan snippet
 that fires the request **before** the `Dial()`, then waits until the contact has registered again (Asterisk fails a dial at once when the contact has expired). This is a sketch, **not yet tried against a real PBX**;
@@ -150,7 +166,7 @@ exten => _X.,1,Set(CURLOPT(httpheader)=Authorization: Bearer YOUR-SECRET)
  same => n,Dial(PJSIP/${EXTEN})
 ```
 
-## Own proxy (mode 3)
+## Your own proxy
 
 A proxy that keeps the phone's registration alive (Kamailio, Flexisip) calls the same wake-up address when an INVITE arrives for a phone that is asleep. Which proxy to recommend, and how it keeps registrations
 alive towards servers that restrict source addresses, is still open (see ROADMAP).
@@ -177,4 +193,4 @@ Settings, Push; an account with push on registered with the relay under the endp
 - A real APNs push (needs the account), a real FCM push (needs the Firebase project), and a UnifiedPush distributor on a physical phone without Google: Android lets an app start a call from the background only in
   some situations, and distributors usually need to be exempt from battery optimization. The connector library raises its service to the foreground for the wake-up; whether that is enough on every phone is the question.
 - The PBX snippet above against a real Asterisk or FreePBX.
-- Which proxy to base mode 3 on.
+- Which proxy to recommend for the own-proxy setup.
