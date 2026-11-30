@@ -146,7 +146,15 @@ def bearer(request):
     h = request.headers.get("authorization", "")
     return h[7:] if h.lower().startswith("bearer ") else ""
 
-def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_min=20):
+def client_key(request, behind_proxy):
+    """Who is asking, for the registration limiter only (kept in memory for a minute, never written down). Behind a reverse proxy every request comes from the proxy, so the address it
+    appends to X-Forwarded-For (the last one: the one the proxy itself saw) is used instead; only switch that on when the relay is reachable through the proxy alone."""
+    if behind_proxy:
+        fwd = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+        if fwd: return fwd
+    return request.remote or "-"
+
+def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_min=20, behind_proxy=False):
     wake_limit, reg_limit = Limiter(wake_per_min), Limiter(register_per_min)
     routes = web.RouteTableDef()
 
@@ -163,7 +171,7 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
 
     @routes.post("/v1/devices")
     async def register(request):
-        if not reg_limit.ok(request.remote or "-"): return web.json_response({"error": "slow down"}, status=429)
+        if not reg_limit.ok(client_key(request, behind_proxy)): return web.json_response({"error": "slow down"}, status=429)
         try: j = await request.json()
         except Exception: return web.json_response({"error": "bad request"}, status=400)
         p = parse(j) if isinstance(j, dict) else None
@@ -215,7 +223,7 @@ def senders_from_env():
 
 async def serve(host, port, db):
     store = Store(db)
-    app = make_app(store, senders_from_env(), allow_private=env("L1NE_ALLOW_PRIVATE_ENDPOINTS") == "1")
+    app = make_app(store, senders_from_env(), allow_private=env("L1NE_ALLOW_PRIVATE_ENDPOINTS") == "1", behind_proxy=env("L1NE_BEHIND_PROXY") == "1")
     runner = web.AppRunner(app, access_log=None); await runner.setup()           # no access log: no addresses, no paths
     await web.TCPSite(runner, host, port).start()
     print(f"l1ne relay on {host}:{port}; platforms: {', '.join(p for p, s in senders_from_env().items() if s.enabled())}", flush=True)

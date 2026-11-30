@@ -122,6 +122,16 @@ async def main():
         up_f.status = 503; st, _ = await call("POST", f"/v1/wake/{k_id}", secret=k_secret); CHECK(st == 502 and store.get(k_id) is not None, "a push service that fails does not cost the device its record (502)")
         up_f.status = 200
 
+        # --- the registration limiter tells clients apart by X-Forwarded-For only when asked to (behind a proxy), and by the last address in it
+        behind = R.make_app(R.Store(":memory:"), senders, allow_private=True, register_per_min=3, behind_proxy=True)
+        r3 = web.AppRunner(behind, access_log=None); await r3.setup(); s3 = web.TCPSite(r3, "127.0.0.1", 0); await s3.start(); b3 = f"http://127.0.0.1:{s3._server.sockets[0].getsockname()[1]}"
+        async def reg(h): 
+            async with s.post(b3 + "/v1/devices", json={"platform": "fcm", "token": "t"}, headers=h) as r: return r.status
+        a_codes = [await reg({"X-Forwarded-For": "198.51.100.7"}) for _ in range(5)]; b_code = await reg({"X-Forwarded-For": "203.0.113.9"})
+        CHECK(a_codes[:3] == [201, 201, 201] and 429 in a_codes[3:] and b_code == 201, "behind a proxy one client's registrations are limited without limiting another (%s then %s)" % (a_codes, b_code))
+        spoof = [await reg({"X-Forwarded-For": f"10.9.9.{i}, 198.51.100.7"}) for i in range(5)]; CHECK(429 in spoof, "a client cannot dodge the limit by putting made-up addresses first in X-Forwarded-For")
+        await r3.cleanup()
+
         # --- limits
         codes = [(await call("POST", f"/v1/wake/{k_id}", secret=k_secret))[0] for _ in range(8)]; CHECK(codes[:5].count(202) >= 3 and 429 in codes, "wake-ups for one device are rate limited (%s)" % codes)
 

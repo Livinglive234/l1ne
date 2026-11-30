@@ -11,7 +11,9 @@ Three ways to reach a phone, each switched on by giving the relay what it needs:
 | `fcm` | Android with Google services | `L1NE_FCM_SERVICE_ACCOUNT` (a Firebase service-account JSON file) |
 | `unifiedpush` | any Android, with or without Google | nothing: always on. Set `L1NE_ALLOW_PRIVATE_ENDPOINTS=1` only for a relay on your own network that pushes to your own ntfy |
 
-Other settings: `L1NE_HOST` (default `0.0.0.0`), `L1NE_PORT` (`8080`), `L1NE_DB` (`relay.db`).
+Other settings: `L1NE_HOST` (default `0.0.0.0`), `L1NE_PORT` (`8080`), `L1NE_DB` (`relay.db`), `L1NE_BEHIND_PROXY=1` (the relay is only reachable through a reverse proxy that appends the client address to `X-Forwarded-For`: the registration limiter then tells clients apart; leave it off otherwise).
+
+A complete setup for a server (Docker, automatic HTTPS, no logs) is in [deploy/](deploy/) and [docs/RELAY-SETUP.md](../docs/RELAY-SETUP.md).
 
 ## Run it
 ```bash

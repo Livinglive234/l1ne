@@ -1,0 +1,4 @@
+# HTTPS for the relay. There is deliberately no `log` block: Caddy writes no access log, so no address or path is kept.
+{$RELAY_HOST} {
+	reverse_proxy relay:8080
+}

@@ -1,0 +1,26 @@
+# The push relay behind Caddy, which gets and renews the HTTPS certificate by itself. See docs/RELAY-SETUP.md.
+#   cp .env.example .env   (fill it in)  ->  docker compose up -d --build
+services:
+  relay:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      L1NE_BEHIND_PROXY: "1"            # the only way in is through caddy, which sets X-Forwarded-For
+    volumes:
+      - relay-data:/data                # push ids, tokens and secret hashes: back this up (see the guide)
+      - ./secrets:/secrets:ro           # the APNs key and the Firebase service-account file
+    expose: ["8080"]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [relay]
+    ports: ["80:80", "443:443"]
+    environment:
+      RELAY_HOST: ${RELAY_HOST:-push.l1ne.livenet.host}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data                # the certificate
+volumes:
+  relay-data:
+  caddy-data:
