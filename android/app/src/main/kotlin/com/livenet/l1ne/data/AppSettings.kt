@@ -26,6 +26,8 @@ class AppSettings(context: Context) {
     /** Show whether people are free or on a call: for the contacts (on by default) and for the people in Recents (off by default). */
     val presenceContactsF = bool("presenceContacts", true); var presenceContacts get() = presenceContactsF.value; set(v) = presenceContactsF.save("presenceContacts", v)
     val presenceRecentsF = bool("presenceRecents", false); var presenceRecents get() = presenceRecentsF.value; set(v) = presenceRecentsF.save("presenceRecents", v)
+    /** Push for the whole app (docs/PUSH.md): on by default. With it off no account registers with a relay (records already made are removed); each account still has its own push switch, off for a new account. */
+    val pushEnabledF = bool("pushEnabled", true); var pushEnabled get() = pushEnabledF.value; set(v) = pushEnabledF.save("pushEnabled", v)
     val vmTabF = bool("vmTab", false); var showVoicemailTab get() = vmTabF.value; set(v) = vmTabF.save("vmTab", v)
     val vmKeypadF = bool("vmKeypad", true); var showKeypadVoicemail get() = vmKeypadF.value; set(v) = vmKeypadF.save("vmKeypad", v)
     val vmNotifyF = bool("vmNotify", false); var voicemailNotify get() = vmNotifyF.value; set(v) = vmNotifyF.save("vmNotify", v)

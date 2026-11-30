@@ -464,6 +464,19 @@ final class WireTests: XCTestCase {
         try waitFor("an id of its own") { self.accounts.account(a.id)?.pushId.hasPrefix("mock-push-") == true }
         XCTAssertNotNil(push.wakeInfo(accounts.account(a.id)!), "its own wake-up address and secret to copy")
     }
+    // The app-wide push switch (on by default): off removes every account from the relay and keeps them off; on registers them again.
+    func testTheAppWidePushSwitchOverridesTheAccounts() throws {
+        let push = PushManager.shared, relay = "http://\(host):8099/relay"
+        push.onToken(""); _ = http("/relay-forget"); _ = http("/clear")
+        defer { settings.pushEnabled = true }
+        let a = account("7100") { $0.pushMode = .on; $0.pushRelay = relay }; push.onToken(String(repeating: "ab", count: 32))
+        try waitFor("a record") { self.accounts.account(a.id)?.pushId.hasPrefix("mock-push-") == true }; let id = accounts.account(a.id)!.pushId
+        settings.pushEnabled = false
+        try waitServer("RELAY delete \(id)"); try waitFor("the push id to go") { self.accounts.account(a.id)?.pushId == "" }
+        try waitFor("the status to say why") { push.status[a.id]?.contains("whole app") == true }
+        settings.pushEnabled = true; push.sync()
+        try waitFor("a new record") { self.accounts.account(a.id)?.pushId.hasPrefix("mock-push-") == true }
+    }
     // a relay address that would send the secret in the clear is not used (the test build allows plain http only for a private address, so a public one proves the rule)
     func testPushRefusesARelayThatIsNotSecure() throws {
         let push = PushManager.shared; push.onToken(""); _ = http("/clear")

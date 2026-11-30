@@ -82,9 +82,9 @@ class Push(private val app: L1neApplication) {
     private fun syncOne(a: Account) {
         val relay = relayFor(a)
         val secret = app.store.secret("push.${a.id}")
-        if (a.pushMode == PushMode.NONE) {
+        if (a.pushMode == PushMode.NONE || !app.settings.pushEnabled) {         // off for this account, or for the whole app
             if (a.pushId.isNotEmpty()) { if (relay != null && secret.isNotEmpty()) runCatching { RelayClient.delete(relay, a.pushId, secret) }; forget(a) }
-            say(a.id, ""); return
+            say(a.id, if (a.pushMode == PushMode.ON && !app.settings.pushEnabled) "Push is switched off for the whole app (Settings, Push)." else ""); return
         }
         if (relay == null) { say(a.id, "That is not a usable relay address (https, or your own network in a debug build)."); return }
         val addr = address

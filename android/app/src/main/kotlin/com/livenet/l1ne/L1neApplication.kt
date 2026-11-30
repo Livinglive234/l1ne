@@ -50,7 +50,7 @@ class L1neApplication : Application() {
         engine.callLog = callLog; engine.messages = messages
         push = com.livenet.l1ne.push.Push(this)
         // push follows the accounts: registered with the relay when an account turns it on, removed when it turns it off; the transport (UnifiedPush or FCM) is asked for an address only when some account wants push
-        kotlinx.coroutines.MainScope().launch { store.accounts.collect { list -> if (list.any { it.pushMode != com.livenet.l1ne.core.PushMode.NONE }) push.registerTransport() else push.sync() } }
+        kotlinx.coroutines.MainScope().launch { kotlinx.coroutines.flow.combine(store.accounts, settings.pushEnabledF) { list, on -> on && list.any { it.pushMode != com.livenet.l1ne.core.PushMode.NONE } }.collect { wanted -> if (wanted) push.registerTransport() else push.sync() } }
         engine.watchedContacts = { (if (settings.presenceContacts) contacts.contacts.value.map { it.address } else emptyList()) + (if (settings.presenceRecents) callLog.records.value.take(100).map { it.peer } else emptyList()) }
         // follows the contacts, the recent calls and the two Presence switches
         kotlinx.coroutines.MainScope().let { it.launch { kotlinx.coroutines.flow.combine(contacts.contacts, callLog.records, settings.presenceContactsF, settings.presenceRecentsF) { _, _, _, _ -> }.collect { engine.syncPresence() } } }

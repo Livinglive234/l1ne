@@ -232,6 +232,7 @@ struct AccountEditor: View {
 
             Section {
                 Toggle("Wake this iPhone for calls", isOn: Binding(get: { account.pushMode == .on }, set: { account.pushMode = $0 ? .on : .none }))
+                if account.pushMode == .on && !AppSettings.shared.pushEnabled { Text("Push is switched off for the whole app (Settings, Push), so this does nothing for now.").font(.footnote).foregroundStyle(Theme.muted) }
                 if account.pushMode == .on {
                     SecureField(savedPushKey ? "PBX push key (saved: type to change)" : "PBX push key (from your PBX; may come with the setup link)", text: $pushKey)
                     if savedPushKey { Button("Remove the saved PBX push key", role: .destructive) { Keychain.delete(account.id.uuidString + ".pushkey"); pushKey = ""; savedPushKey = false; push.sync() } }

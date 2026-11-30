@@ -24,9 +24,10 @@ class PushTest {
     @Test fun theWakeAddressIsTheRelayPlusThePushId() {
         assertEquals("https://push.example.org/v1/wake/abc", RelayUrl.wakeUrl("https://push.example.org/", "abc"))
     }
-    @Test fun pushIsOnByDefaultAndTheOldModeNamesMeanOn() {
-        assertEquals(PushMode.NONE, PushMode.of("none")); for (old in listOf("on", "webhook", "proxy", "key", "", null, "whatever")) assertEquals(PushMode.ON, PushMode.of(old), "$old")
-        assertTrue(Account().pushMode == PushMode.ON && Account().pushRelay.isEmpty() && Account().pushId.isEmpty(), "a new account has push on and nothing registered")
+    @Test fun pushIsOffForANewAccountAndTheOldModeNamesMeanOn() {
+        assertEquals(PushMode.ON, PushMode.of("on")); for (old in listOf("webhook", "proxy", "key")) assertEquals(PushMode.ON, PushMode.of(old), old)
+        for (off in listOf("none", "", null, "whatever")) assertEquals(PushMode.NONE, PushMode.of(off), "$off")
+        assertTrue(Account().pushMode == PushMode.NONE && Account().pushRelay.isEmpty() && Account().pushId.isEmpty(), "a new account has push off and nothing registered")
     }
     @Test fun theIdAndSecretOfAnExtensionAreDerivedFromThePbxKey() {
         val k = "pbx-push-key-0123456789abcdef"            // the same vectors are checked in Python (the relay test), Swift and the dialplan snippet

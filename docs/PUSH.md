@@ -13,14 +13,15 @@ iOS suspends a backgrounded app. A suspended app cannot renew its SIP registrati
 Apple VoIP push (PushKit), and only the holder of the app's APNs key can send one. Android can use FCM the same way,
 or keep using the foreground service.
 
-## Push per account: On by default
+## Push: on for the app, off for each account until it is switched on
 
-A new account has push **On**; the account editor has one switch, "Wake this phone for calls", and an optional **PBX push key** field. Off means calls only arrive while L1ne is running (the app says so plainly).
+Push is an **app-wide switch** (Settings, Push), **on by default**. Each **account** has its own switch, "Wake this phone for calls", which is **off for a new account**. An account registers with the relay only when both are on.
+Turning the app-wide switch off removes every account from the relay at once and keeps them off (the accounts' own switches are remembered). The account's own switch is turned on in the account editor, or by a setup code that carries it (below).
 What the PBX side looks like depends on whether the account has a key:
 
 | Setup | PBX side | What the relay stores | Who holds the SIP login |
 |---|---|---|---|
-| **PBX push key** (the easy way; it can come with the setup link, so nobody types it) | **one hook for the whole PBX** | push token + hashed secret (derived values only) | the phone only |
+| **A key for the extension** (the easy way; it comes with the setup code, so nobody types it) | **one hook for the whole PBX** | push token + hashed secret (derived values only) | the phone only |
 | No key | the account shows its own wake-up address and secret to copy into a hook on the PBX or into your own proxy (one per extension) | push token + hashed secret | the phone only |
 | Your own proxy that keeps registrations alive | it calls the wake-up address, with or without a key | nothing but the token | the user's own proxy |
 | ~~Hosted registration proxy~~ | none | the SIP login and call signalling | **Decided against, see below** |
@@ -33,11 +34,11 @@ The per-extension key reaches the phone in the same setup data the app already r
 ```xml
 <section name="proxy_0">
   ...
-  <entry name="l1ne_push_key">EXT-KEY</entry>            <!-- this extension's own key: SHA1(master + ":ext:" + extension), never the master -->
-  <entry name="l1ne_push">0</entry>                      <!-- optional: push off for this account -->
+  <entry name="l1ne_push_key">EXT-KEY</entry>            <!-- this extension's own key: SHA1(master + ":ext:" + extension), never the master. A key turns push on for this account -->
+  <entry name="l1ne_push">1</entry>                      <!-- optional: push on for this account without a key (it then shows its own address and secret); 0 keeps it off even with a key -->
 </section>
 <section name="l1ne">
-  <entry name="push">0</entry>                           <!-- optional: push off for every account in the file -->
+  <entry name="push">1</entry>                           <!-- optional: push on for every account in the file (0: off for all, even with keys) -->
 </section>
 ```
 Linphone ignores these entries. The key is kept in the Keychain or Keystore, never in the account list. A setup file with the key is a secret (it also holds the SIP password): serve it only over https, to the people who should have it.
@@ -100,7 +101,7 @@ its exact name: a wildcard for `*.livenet.host` does not cover `push.l1ne.livene
 - **The relay** (`relay/`, Python, self-hostable, Dockerfile): registers a phone, and on a wake-up sends the push by APNs VoIP, FCM or UnifiedPush. See [relay/README.md](../relay/README.md) for settings and
   the interface. Tests (`tests/relay/run.sh`) run it against fake APNs, FCM and UnifiedPush servers, and check the data rules: the stored record, no secret in the database, an event type as the
   only log, tokens that providers report dead deleted at once, the 60-day purge, rate limits, and that a relay on the open internet refuses a UnifiedPush endpoint that points at a private address.
-- **Per account** (Account editor, Push): one switch, an optional PBX push key and (UnifiedPush only) the relay's address. L1ne registers the account with the relay; without a key it shows the **wake-up address** and the **secret**
+- **Per account** (Account editor, Push): one switch (off for a new account), an optional PBX push key and (UnifiedPush only) the relay's address. **App-wide** (Settings, Push): one switch, on by default. L1ne registers the account with the relay; without a key it shows the **wake-up address** and the **secret**
   to put in a hook or your proxy (a Bearer token). Turning push off, or removing the account, removes the record from the relay at once.
 - **A wake-up** shows the call right away and registers again; the SIP INVITE that follows is the call. On the iPhone the call is reported to CallKit first (a rule of iOS) as "Incoming call" and the
   INVITE takes it over; if the person answered or declined in the gap, that is applied to the INVITE; if no INVITE comes within 20 seconds the placeholder ends as unanswered.

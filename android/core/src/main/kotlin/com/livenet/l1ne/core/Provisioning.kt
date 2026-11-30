@@ -31,9 +31,10 @@ object Provisioning {
         // L1ne's own settings, which Linphone ignores: a default for every account in the file in <section name="l1ne"><entry name="outbound_prefix">9</entry></section>,
         // and one account's own value (an empty one means none) as <entry name="l1ne_outbound_prefix">9</entry> inside its proxy_N section.
         val defaultPrefix = cleanPrefix(sections["l1ne"]?.get("outbound_prefix") ?: "")
-        // Push (docs/PUSH.md): <entry name="push_key"> in the l1ne section is the PBX push key for every account in the file, <entry name="push">0</entry> turns push off for them all,
-        // and l1ne_push_key / l1ne_push inside a proxy_N section are that one account's own. The key only ever reaches the phone this way, so nobody has to type it.
-        val defaultPushKey = sections["l1ne"]?.get("push_key")?.trim().orEmpty(); val defaultPushOn = sections["l1ne"]?.get("push") != "0"
+        // Push (docs/PUSH.md), per account. An account's push is on when its file says so: l1ne_push = 1 inside its proxy_N section, or a push key for it (l1ne_push_key there, or push_key in the l1ne
+        // section), or push = 1 in the l1ne section for every account. l1ne_push = 0 (or push = 0 for all) keeps it off even with a key. Without any of these it stays off, as a new account is.
+        // The key only ever reaches the phone this way, so nobody has to type it.
+        val defaultPushKey = sections["l1ne"]?.get("push_key")?.trim().orEmpty(); val defaultPush = sections["l1ne"]?.get("push")
         val proxies = sections.keys.filter { it.startsWith("proxy_") }.sortedBy { idx(it) }
         val auths = sections.filterKeys { it.startsWith("auth_info_") }.values.toList()
 
@@ -75,7 +76,7 @@ object Provisioning {
             e["reg_expires"]?.toIntOrNull()?.takeIf { it >= 60 }?.let { a = a.copy(expires = it) }
             (e["voicemail_uri"] ?: e["mwi_uri"])?.takeIf { it.isNotEmpty() }?.let { a = a.copy(voicemailURI = it) }
             val pushKey = (e["l1ne_push_key"] ?: defaultPushKey).trim()
-            val pushOn = (e["l1ne_push"] ?: if (defaultPushOn) "1" else "0") != "0"
+            val pushOn = (e["l1ne_push"] ?: defaultPush ?: if (pushKey.isNotEmpty()) "1" else "0") == "1"
             a = a.copy(pushMode = if (pushOn) PushMode.ON else PushMode.NONE)
             if (pushOn && pushKey.isNotEmpty() && !PushKey.usable(pushKey)) notes.add("The push key for ${ident.user}@${ident.domain} is too short (at least ${PushKey.MIN_LENGTH} characters): push will not work until it is fixed.")
             accounts.add(Parsed(a, secret, if (pushOn) pushKey else ""))

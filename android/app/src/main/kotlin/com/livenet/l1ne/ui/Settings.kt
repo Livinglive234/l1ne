@@ -112,11 +112,14 @@ fun SettingsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
             fun appLabel(pkg: String) = runCatching { ctxPush.packageManager.getApplicationLabel(ctxPush.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
             val dists = remember(pushTick) { app.push.distributors() }; val chosen = remember(pushTick) { app.push.distributor() }
             val usingFcm = remember(pushTick) { app.push.transport == com.livenet.l1ne.push.PushTransport.FCM }
+            val pushOn by s.pushEnabledF.collectAsState()
             Card {
+                SwitchRow("Push", pushOn) { s.pushEnabled = it; app.push.sync() }
+                RowDivider()
                 NavRow("Push app", value = when { usingFcm -> "Not used"; chosen != null -> appLabel(chosen); dists.isEmpty() -> "None installed"; else -> "Choose" }, icon = Icons.Filled.Notifications) { pickApp = true }
                 if (com.livenet.l1ne.push.FcmBridge.available) { RowDivider(); SwitchRow("Use Google's push (FCM)", usingFcm) { app.push.transport = if (it) com.livenet.l1ne.push.PushTransport.FCM else com.livenet.l1ne.push.PushTransport.UNIFIEDPUSH; pushTick++ } }
             }
-            FooterText("Push wakes a sleeping phone for a call, once an account has it switched on (the account's own settings). It works on any phone through a push app such as ntfy (UnifiedPush); no Google services are needed.")
+            FooterText("Push wakes a sleeping phone for a call. It is on for the app but off for each account until you switch it on (the account's own settings, or a PBX setup code that carries it). Switching this off removes every account from the relay. It works on any phone through a push app such as ntfy (UnifiedPush); no Google services are needed.")
             if (pickApp) AlertDialog({ pickApp = false }, containerColor = L1neColors.SheetBg, title = { Text("Push app") },
                 text = { Column { if (dists.isEmpty()) Text("No push app is installed. Install ntfy (from F-Droid or Google Play) or another UnifiedPush distributor, then come back.", color = L1neColors.Muted)
                     dists.forEach { d -> TextButton({ app.push.chooseDistributor(d); pickApp = false; pushTick++ }) { Text(appLabel(d) + if (d == chosen) "  (chosen)" else "", color = L1neColors.Text) } } } },
@@ -397,6 +400,7 @@ fun AccountEditorScreen(id: String?, onSubmit: ((Account, String) -> Unit)? = nu
                 val hasKey = pushKey.isNotBlank() || app.store.secret("pushkey.${a.id}").isNotEmpty()
                 Card {
                     SwitchRow("Wake this phone for calls", a.pushMode == PushMode.ON) { a = a.copy(pushMode = if (it) PushMode.ON else PushMode.NONE) }
+                    if (a.pushMode == PushMode.ON && !app.settings.pushEnabled) Text("Push is switched off for the whole app (Settings, Push), so this does nothing for now.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted)
                     if (a.pushMode == PushMode.ON) {
                         RowDivider()
                         Secret(if (app.store.secret("pushkey.${a.id}").isNotEmpty()) "PBX push key (saved: type to change)" else "PBX push key (from your PBX; may come with the setup link)", pushKey) { pushKey = it }

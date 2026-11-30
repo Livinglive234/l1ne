@@ -33,7 +33,8 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
     func start() {
         cancel = AccountStore.shared.$accounts.sink { [weak self] _ in DispatchQueue.main.async { self?.accountsChanged() } }
     }
-    private var wanted: Bool { AccountStore.shared.accounts.contains { $0.pushMode != .none } }
+    private var wanted: Bool { AppSettings.shared.pushEnabled && AccountStore.shared.accounts.contains { $0.pushMode != .none } }
+    func settingsChanged() { accountsChanged() }
     private func accountsChanged() {
         if wanted, registry == nil { let r = PKPushRegistry(queue: .main); r.delegate = self; r.desiredPushTypes = [.voIP]; registry = r }
         else if !wanted, let r = registry { r.desiredPushTypes = []; registry = nil }
@@ -77,9 +78,9 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
     private func syncOne(_ a: Account) async {
         let store = AccountStore.shared, relay = RelayURL.relay(for: a)
         let secret = Keychain.get(a.id.uuidString + ".push") ?? ""
-        if a.pushMode == .none {
+        if a.pushMode == .none || !AppSettings.shared.pushEnabled {          // off for this account, or for the whole app
             if !a.pushId.isEmpty { if let relay, !secret.isEmpty { try? await RelayClient.delete(relay: relay, pushId: a.pushId, secret: secret) }; forget(a) }
-            say(a.id, ""); return
+            say(a.id, a.pushMode == .on && !AppSettings.shared.pushEnabled ? "Push is switched off for the whole app (Settings, Push)." : ""); return
         }
         guard let relay else { say(a.id, "That is not a usable relay address."); return }
         guard !token.isEmpty else { say(a.id, "Waiting for Apple to give this iPhone a push token."); return }

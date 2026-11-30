@@ -30,8 +30,8 @@ data class Account(
     val username: String = "",
     val authUser: String = "",
     val contactsUrl: String = "",
-    /** Push (docs/PUSH.md): whether a call wakes this phone while L1ne is closed. On by default. */
-    val pushMode: PushMode = PushMode.ON,
+    /** Push (docs/PUSH.md): whether a call wakes this phone while L1ne is closed. Off for a new account; a setup file can turn it on. */
+    val pushMode: PushMode = PushMode.NONE,
     /** The relay this account is registered with, e.g. https://push.example.org (empty: not chosen yet). */
     val pushRelay: String = "",
     /** The id the relay gave this account; the wake-up address is <relay>/v1/wake/<pushId>. The secret is kept in the Keystore. */

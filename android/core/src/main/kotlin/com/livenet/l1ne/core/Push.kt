@@ -1,10 +1,11 @@
 package com.livenet.l1ne.core
 
-/** Whether calls wake this account's phone while the app is closed (docs/PUSH.md). On by default. With a PBX push key the PBX's one hook serves every extension; without one the account gets
- *  its own wake-up address and secret to put in a hook or a proxy. (Older versions also saved "webhook", "proxy" and "key": all of them mean On.) */
+/** Whether calls wake this account's phone while the app is closed (docs/PUSH.md). Off for a new account; a setup file or the account editor turns it on. Push is also an app-wide switch (on by default):
+ *  with that off no account registers. With a PBX push key the PBX's one hook serves every extension; without one the account gets its own wake-up address and secret. (Older versions also saved
+ *  "webhook", "proxy" and "key": all of them mean On.) */
 enum class PushMode(val wire: String) {
     NONE("none"), ON("on");
-    companion object { fun of(s: String?) = if (s == "none") NONE else ON }
+    companion object { fun of(s: String?) = if (s == "on" || s == "webhook" || s == "proxy" || s == "key") ON else NONE }
 }
 
 /** What the apps accept as the address of a push relay. */

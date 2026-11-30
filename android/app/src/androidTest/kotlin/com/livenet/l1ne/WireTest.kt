@@ -280,6 +280,21 @@ class WireTest {
         waitFor("an id of its own") { accounts.account(a.id)?.pushId?.startsWith("mock-push-") == true }
         assertTrue(push.wakeInfo(accounts.account(a.id)!!) != null, "its own wake-up address and secret to copy")
     }
+    // The app-wide push switch (on by default): off removes every account from the relay and keeps them off; on registers them again.
+    @Test fun theAppWidePushSwitchOverridesTheAccounts() {
+        val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
+        val relay = "http://$host:8099/relay"; val ep = "https://ntfy.example.org/up/wide"
+        main { push.onUnregistered() }; http("/relay-forget"); http("/clear")
+        try {
+            val a = account("7100") { it.copy(pushMode = com.livenet.l1ne.core.PushMode.ON, pushRelay = relay) }; main { push.onAddress(ep) }
+            waitFor("a record") { accounts.account(a.id)?.pushId?.startsWith("mock-push-") == true }; val id = accounts.account(a.id)!!.pushId
+            main { settings.pushEnabled = false; push.sync() }
+            waitServer("RELAY delete $id"); waitFor("the push id to go") { accounts.account(a.id)?.pushId == "" }
+            waitFor("the status to say why") { push.status.value[a.id]?.contains("whole app") == true }
+            main { settings.pushEnabled = true; push.sync() }
+            waitFor("a new record") { accounts.account(a.id)?.pushId?.startsWith("mock-push-") == true }
+        } finally { main { settings.pushEnabled = true } }
+    }
     // a relay address that would send the secret in the clear is not used
     @Test fun pushRefusesARelayThatIsNotSecure() {
         val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push

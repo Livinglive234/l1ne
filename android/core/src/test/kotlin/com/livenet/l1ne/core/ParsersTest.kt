@@ -84,21 +84,27 @@ class ParsersTest {
         assertFalse(CallHistory.sameParty("7001@pbx", "7002@pbx")); assertFalse(CallHistory.sameParty("7001@pbx", "7001@other"))
     }
 
-    // push in the setup file: a key for every account, per-account overrides, and an off switch
+    // push in the setup file: per account, off unless the file turns it on
     private fun cfg(l1ne: String, p0: String = "", p1: String = "") = ("<config><section name=\"l1ne\">$l1ne</section>" +
         "<section name=\"proxy_0\"><entry name=\"reg_identity\">sip:7100@pbx.example.com</entry>$p0</section><section name=\"auth_info_0\"><entry name=\"username\">7100</entry><entry name=\"passwd\">pw</entry></section>" +
         "<section name=\"proxy_1\"><entry name=\"reg_identity\">sip:7101@pbx.example.com</entry>$p1</section><section name=\"auth_info_1\"><entry name=\"username\">7101</entry><entry name=\"passwd\">pw</entry></section></config>").toByteArray()
-    @Test fun aSetupFileCanCarryThePbxPushKeyForEveryAccount() {
+    @Test fun aSetupFileWithNothingAboutPushLeavesItOff() {
+        assertTrue(Provisioning.parse(cfg("")).accounts.all { it.account.pushMode == PushMode.NONE && it.pushKey.isEmpty() })
+    }
+    @Test fun aKeyForAnAccountTurnsItsPushOnAndIsKept() {
+        val r = Provisioning.parse(cfg("", "<entry name=\"l1ne_push_key\">ext-key-0123456789abcdefghij</entry>"))
+        assertEquals(PushMode.ON, r.accounts[0].account.pushMode); assertEquals("ext-key-0123456789abcdefghij", r.accounts[0].pushKey)
+        assertEquals(PushMode.NONE, r.accounts[1].account.pushMode, "the other extension in the file has no key: off"); assertEquals("", r.accounts[1].pushKey)
+    }
+    @Test fun aSharedKeyInTheL1neSectionTurnsOnEveryAccountInTheFile() {
         val r = Provisioning.parse(cfg("<entry name=\"push_key\">pbx-push-key-0123456789abcdef</entry>"))
-        assertEquals(listOf("pbx-push-key-0123456789abcdef", "pbx-push-key-0123456789abcdef"), r.accounts.map { it.pushKey }); assertTrue(r.accounts.all { it.account.pushMode == PushMode.ON })
+        assertTrue(r.accounts.all { it.account.pushMode == PushMode.ON && it.pushKey == "pbx-push-key-0123456789abcdef" })
     }
-    @Test fun aSetupFileWithoutAKeyStillTurnsPushOnAndOneAccountCanHaveItsOwnKeyOrNone() {
-        val none = Provisioning.parse(cfg("")); assertTrue(none.accounts.all { it.pushKey.isEmpty() && it.account.pushMode == PushMode.ON })
-        val r = Provisioning.parse(cfg("<entry name=\"push_key\">pbx-push-key-0123456789abcdef</entry>", "<entry name=\"l1ne_push_key\">another-key-0123456789abcdefgh</entry>", "<entry name=\"l1ne_push\">0</entry>"))
-        assertEquals("another-key-0123456789abcdefgh", r.accounts[0].pushKey); assertEquals(PushMode.NONE, r.accounts[1].account.pushMode); assertEquals("", r.accounts[1].pushKey, "no key is kept for an account with push off")
-    }
-    @Test fun pushCanBeTurnedOffForTheWholeFileAndAShortKeyIsFlagged() {
-        assertTrue(Provisioning.parse(cfg("<entry name=\"push\">0</entry>")).accounts.all { it.account.pushMode == PushMode.NONE })
+    @Test fun pushCanBeSwitchedOnWithoutAKeyOrOffDespiteOne() {
+        assertTrue(Provisioning.parse(cfg("<entry name=\"push\">1</entry>")).accounts.all { it.account.pushMode == PushMode.ON && it.pushKey.isEmpty() })
+        val r = Provisioning.parse(cfg("<entry name=\"push_key\">pbx-push-key-0123456789abcdef</entry>", "", "<entry name=\"l1ne_push\">0</entry>"))
+        assertEquals(PushMode.ON, r.accounts[0].account.pushMode); assertEquals(PushMode.NONE, r.accounts[1].account.pushMode); assertEquals("", r.accounts[1].pushKey, "no key is kept for an account with push off")
+        assertTrue(Provisioning.parse(cfg("<entry name=\"push\">0</entry><entry name=\"push_key\">pbx-push-key-0123456789abcdef</entry>")).accounts.all { it.account.pushMode == PushMode.NONE })
         assertTrue(Provisioning.parse(cfg("<entry name=\"push_key\">short</entry>")).notes.any { "too short" in it })
     }
 }

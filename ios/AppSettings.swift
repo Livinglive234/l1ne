@@ -43,6 +43,8 @@ final class AppSettings: ObservableObject {
     /// Show whether people are free or on a call (as the PBX reports it): for your contacts (on by default) and for the people in Recents (off by default).
     @Published var presenceContacts: Bool { didSet { d.set(presenceContacts, forKey: "set.presenceContacts") } }
     @Published var presenceRecents: Bool { didSet { d.set(presenceRecents, forKey: "set.presenceRecents") } }
+    /// Push for the whole app (docs/PUSH.md): on by default. With it off no account registers with the relay (records already made are removed); each account still has its own push switch, off for a new account.
+    @Published var pushEnabled: Bool { didSet { d.set(pushEnabled, forKey: "set.pushEnabled"); Task { @MainActor in PushManager.shared.settingsChanged() } } }
     @Published var showVoicemailTab: Bool { didSet { d.set(showVoicemailTab, forKey: "set.vmTab") } }
     @Published var showKeypadVoicemail: Bool { didSet { d.set(showKeypadVoicemail, forKey: "set.vmKeypad") } }
     /// LATER: a notification when a new voicemail arrives. Stored but not acted on yet (it needs push, see docs/ROADMAP.md).
@@ -54,6 +56,7 @@ final class AppSettings: ObservableObject {
         callsInPhoneApp = d.object(forKey: "set.callsInPhone") as? Bool ?? true
         presenceContacts = d.object(forKey: "set.presenceContacts") as? Bool ?? true
         presenceRecents = d.bool(forKey: "set.presenceRecents")
+        pushEnabled = d.object(forKey: "set.pushEnabled") as? Bool ?? true
         showVoicemailTab = d.bool(forKey: "set.vmTab")
         showKeypadVoicemail = d.object(forKey: "set.vmKeypad") as? Bool ?? true
         voicemailNotify = d.bool(forKey: "set.vmNotify")
