@@ -128,9 +128,15 @@ The iPhone side is finished except for what needs the paid team. In order:
    when the build carries a development profile); TestFlight and the App Store use production.
 6. TestFlight external testing needs a privacy policy URL and a review account on a test extension.
 
+## What was checked with a real distributor
+
+On an Android emulator without Google services: the real ntfy app (from F-Droid) as the distributor and the public ntfy.sh server, the real relay running on this computer, and the mock PBX. L1ne chose ntfy in
+Settings, Push; an account with push on registered with the relay under the endpoint ntfy gave (`https://ntfy.sh/up...`); a wake-up through the relay reached L1ne through ntfy, and with L1ne not running
+(Keep running off, process killed) it started and registered with the PBX again within seconds. Not checked: a physical phone, battery optimization on a vendor's Android, and a real call after the wake.
+
 ## What is left to check
 
-- A real APNs push (needs the account), a real FCM push (needs the Firebase project), and a real UnifiedPush distributor on a phone without Google: Android lets an app start a call from the background only in
+- A real APNs push (needs the account), a real FCM push (needs the Firebase project), and a UnifiedPush distributor on a physical phone without Google: Android lets an app start a call from the background only in
   some situations, and distributors usually need to be exempt from battery optimization. The connector library raises its service to the foreground for the wake-up; whether that is enough on every phone is the question.
 - The PBX snippet above against a real Asterisk or FreePBX.
 - Which proxy to base mode 3 on.

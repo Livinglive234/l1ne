@@ -108,21 +108,23 @@ fun SettingsScreen(open: (Dest) -> Unit, onBack: () -> Unit) {
             FooterText("Whether people are free or on a call, as your PBX reports it. It needs your PBX to share it, and it only covers people with a user@domain address.")
             SectionHeader("Push")
             var pushTick by remember { mutableStateOf(0) }; var pickApp by remember { mutableStateOf(false) }
+            val ctxPush = androidx.compose.ui.platform.LocalContext.current
+            fun appLabel(pkg: String) = runCatching { ctxPush.packageManager.getApplicationLabel(ctxPush.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
             val dists = remember(pushTick) { app.push.distributors() }; val chosen = remember(pushTick) { app.push.distributor() }
             val usingFcm = remember(pushTick) { app.push.transport == com.livenet.l1ne.push.PushTransport.FCM }
             Card {
-                NavRow("Push app", value = when { usingFcm -> "Not used"; chosen != null -> chosen; dists.isEmpty() -> "None installed"; else -> "Choose" }, icon = Icons.Filled.Notifications) { pickApp = true }
+                NavRow("Push app", value = when { usingFcm -> "Not used"; chosen != null -> appLabel(chosen); dists.isEmpty() -> "None installed"; else -> "Choose" }, icon = Icons.Filled.Notifications) { pickApp = true }
                 if (com.livenet.l1ne.push.FcmBridge.available) { RowDivider(); SwitchRow("Use Google's push (FCM)", usingFcm) { app.push.transport = if (it) com.livenet.l1ne.push.PushTransport.FCM else com.livenet.l1ne.push.PushTransport.UNIFIEDPUSH; pushTick++ } }
             }
             FooterText("Push wakes a sleeping phone for a call, once an account has it switched on (the account's own settings). It works on any phone through a push app such as ntfy (UnifiedPush); no Google services are needed.")
             if (pickApp) AlertDialog({ pickApp = false }, containerColor = L1neColors.SheetBg, title = { Text("Push app") },
                 text = { Column { if (dists.isEmpty()) Text("No push app is installed. Install ntfy (from F-Droid or Google Play) or another UnifiedPush distributor, then come back.", color = L1neColors.Muted)
-                    dists.forEach { d -> TextButton({ app.push.chooseDistributor(d); pickApp = false; pushTick++ }) { Text(d + if (d == chosen) "  (chosen)" else "", color = L1neColors.Text) } } } },
+                    dists.forEach { d -> TextButton({ app.push.chooseDistributor(d); pickApp = false; pushTick++ }) { Text(appLabel(d) + if (d == chosen) "  (chosen)" else "", color = L1neColors.Text) } } } },
                 confirmButton = { TextButton({ pickApp = false }) { Text("Close") } })
             SectionHeader("Voicemail")
             Card { SwitchRow("Voicemail tab", vmTab) { s.showVoicemailTab = it }; RowDivider(); SwitchRow("Voicemail button on keypad", vmKey) { s.showKeypadVoicemail = it }; RowDivider()
                 SwitchRow("Notify me of new voicemail", vmNotify, enabled = false) { s.voicemailNotify = it } }
-            FooterText("Notifications for new voicemail are planned for later. They need push, which L1ne doesn't have yet.")
+            FooterText("Notifications for new voicemail are planned for later. Push today wakes the phone for calls; voicemail notifications are not wired to it yet.")
 
             SectionHeader("Contacts")
             Card {

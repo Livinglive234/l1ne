@@ -62,7 +62,7 @@ struct SettingsView: View {
                     Toggle("Voicemail button on keypad", isOn: $settings.showKeypadVoicemail)
                     Toggle("Notify me of new voicemail", isOn: $settings.voicemailNotify).disabled(true)
                 } header: { Text("Voicemail") } footer: {
-                    Text("Notifications for new voicemail are planned for later. They need push, which L1ne doesn't have yet.")
+                    Text("Notifications for new voicemail are planned for later. Push today wakes the phone for calls; voicemail notifications are not wired to it yet.")
                 }
                 .listRowBackground(Theme.surface)
 
