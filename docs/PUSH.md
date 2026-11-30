@@ -72,6 +72,13 @@ and LiveNet holds none. Revisit only if that changes. The App Store privacy labe
 4. Self-hosted proxy.
 5. Android FCM.
 
+## The relay address
+
+The apps come with one built-in relay, `https://push.l1ne.livenet.host` (Android: Gradle property `l1ne.relay`; iOS: `L1neDefaultRelay` in `project.yml`). It has to be the project's own: only the holder of the app's APNs or
+Firebase key can push to the iPhone app or the Google edition, so on those the apps always use it and there is no relay field. On the UnifiedPush build of Android, which needs no key of ours, an account may name its
+own relay (empty means the built-in one). Debug builds of the iPhone app honour an address typed into the account, which is how the tests use a relay on the development computer. The relay needs a TLS certificate for
+its exact name: a wildcard for `*.livenet.host` does not cover `push.l1ne.livenet.host` (a wildcard covers one level only).
+
 ## What is built (and how to try it)
 
 - **The relay** (`relay/`, Python, self-hostable, Dockerfile): registers a phone, and on a wake-up sends the push by APNs VoIP, FCM or UnifiedPush. See [relay/README.md](../relay/README.md) for settings and

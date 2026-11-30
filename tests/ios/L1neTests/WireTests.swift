@@ -439,7 +439,7 @@ final class WireTests: XCTestCase {
         let push = PushManager.shared; push.onToken(""); _ = http("/clear")
         let a = account("7100") { $0.pushMode = .webhook; $0.pushRelay = "http://push.example.org" }
         push.onToken(String(repeating: "ef", count: 32))
-        try waitFor("the status to say what is wrong") { push.status[a.id]?.contains("address of your push relay") == true }
+        try waitFor("the status to say what is wrong") { push.status[a.id]?.contains("not a usable relay address") == true }
         pause(0.5); XCTAssertFalse(serverSaw("RELAY register"), "nothing was sent")
     }
     // GoClear (switching an encrypted call to unencrypted on purpose), against the same peer, which accepts it

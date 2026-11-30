@@ -17,6 +17,15 @@ enum RelayURL {
         if p.count == 4 && h.allSatisfy({ $0.isNumber || $0 == "." }) { return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16...31).contains(p[1])) || (p[0] == 169 && p[1] == 254) }
         return h.contains(":") && (h.hasPrefix("fc") || h.hasPrefix("fd") || h.hasPrefix("fe80"))
     }
+    /// The push relay every build uses: only the holder of the app's APNs key can push to an iPhone, and that is this relay (Info.plist, L1neDefaultRelay).
+    static var defaultRelay: String { (Bundle.main.object(forInfoDictionaryKey: "L1neDefaultRelay") as? String).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) } ?? "https://push.l1ne.livenet.host" }
+    /// The relay an account uses: always the default. Debug builds honour an address typed into the account (the tests point it at a relay on this computer).
+    static func relay(for a: Account) -> String? {
+        #if DEBUG
+        if !a.pushRelay.trimmingCharacters(in: .whitespaces).isEmpty { return clean(a.pushRelay, localHTTP: true) }
+        #endif
+        return clean(defaultRelay)
+    }
     /// The address the PBX (or your proxy) calls when a call arrives.
     static func wake(_ relay: String, _ pushId: String) -> String { relay.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/wake/" + pushId }
     #if DEBUG

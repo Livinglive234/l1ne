@@ -234,7 +234,6 @@ struct AccountEditor: View {
                     Text("Own proxy").tag(Account.PushMode.proxy)
                 }
                 if account.pushMode != .none {
-                    text("Relay address (https://...)", $account.pushRelay, keyboard: .URL)
                     if let st = push.status[account.id], !st.isEmpty { Text(st).font(.footnote).foregroundStyle(st.hasPrefix("Registered") ? Theme.brand : Theme.muted) }
                     if let w = push.wakeInfo(store.account(account.id) ?? account) {
                         Button("Copy the wake-up address") { UIPasteboard.general.string = w.url }
@@ -245,7 +244,7 @@ struct AccountEditor: View {
                 Text(account.pushMode == .none
                      ? "Off. Calls only arrive while L1ne is open. With push, a locked iPhone is woken for a call. It needs a push relay."
                      : (account.pushMode == .webhook ? "Your PBX calls the wake-up address when a call arrives for this account (the snippet is in docs/PUSH.md), sending the secret as a Bearer token. " : "Your own proxy calls the wake-up address when a call arrives, with the secret as a Bearer token. ")
-                     + "The relay only ever sees a push token and a random call id: no caller, no number, no server name. Turning push off removes this account from the relay at once.")
+                     + "Calls wake this iPhone through \(RelayURL.defaultRelay.replacingOccurrences(of: "https://", with: "")), the only server that can push to this app. It only ever sees a push token and a random call id: no caller, no number, no server name. Turning push off removes this account from the relay at once.")
             }
             .listRowBackground(Theme.surface)
 

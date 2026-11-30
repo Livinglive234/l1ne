@@ -10,6 +10,9 @@ val splitApks = providers.gradleProperty("l1ne.splits").orNull == "true"
 // ./gradlew -Pl1ne.fcm=true ... builds the Google edition: it adds Firebase Cloud Messaging (Google's libraries) on top of UnifiedPush. Without it the app has no Google code at all.
 // The Firebase project is given as properties: l1ne.fcm.projectId, l1ne.fcm.appId, l1ne.fcm.apiKey, l1ne.fcm.senderId (CI takes them from secrets).
 val fcm = providers.gradleProperty("l1ne.fcm").orNull == "true"
+// The push relay the app uses unless an account names another (only possible with UnifiedPush): ./gradlew -Pl1ne.relay=https://... changes it. iPhone and Google-edition builds always use it:
+// only the holder of the app's APNs or Firebase key can push to them, and that is this relay.
+val defaultRelay = (providers.gradleProperty("l1ne.relay").orNull ?: "https://push.l1ne.livenet.host").trimEnd('/')
 fun fcmProp(n: String) = (providers.gradleProperty("l1ne.fcm.$n").orNull ?: "").replace("\"", "")
 
 android {
@@ -26,6 +29,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Everyday builds carry both architectures in one APK. Release builds are split instead (see `splits` below), so each phone downloads only its own.
         if (!splitApks) ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        buildConfigField("String", "DEFAULT_RELAY", "\"$defaultRelay\"")
         buildConfigField("String", "FCM_PROJECT_ID", "\"${fcmProp("projectId")}\""); buildConfigField("String", "FCM_APP_ID", "\"${fcmProp("appId")}\"")
         buildConfigField("String", "FCM_API_KEY", "\"${fcmProp("apiKey")}\""); buildConfigField("String", "FCM_SENDER_ID", "\"${fcmProp("senderId")}\"")
         if (fcm) versionNameSuffix = "-google"

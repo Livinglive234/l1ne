@@ -16,6 +16,12 @@ final class PushTests: XCTestCase {
             XCTAssertEqual(RelayURL.clean(u, localHTTP: true), u, u) }
         XCTAssertNil(RelayURL.clean("http://172.32.0.1", localHTTP: true)); XCTAssertNil(RelayURL.clean("http://192.169.1.1", localHTTP: true))
     }
+    func testEveryBuildUsesTheBuiltInRelayAndDebugBuildsHonourTheAccountsOwn() {
+        XCTAssertEqual(RelayURL.defaultRelay, "https://push.l1ne.livenet.host")
+        var a = Account(); XCTAssertEqual(RelayURL.relay(for: a), "https://push.l1ne.livenet.host")
+        a.pushRelay = "http://127.0.0.1:8099/relay"; XCTAssertEqual(RelayURL.relay(for: a), "http://127.0.0.1:8099/relay", "a debug build: the tests point it at this computer")
+        a.pushRelay = "http://push.example.org"; XCTAssertNil(RelayURL.relay(for: a), "what is typed and not usable is not silently replaced")
+    }
     func testTheWakeAddressIsTheRelayPlusThePushId() { XCTAssertEqual(RelayURL.wake("https://push.example.org/", "abc"), "https://push.example.org/v1/wake/abc") }
 
     func testAnAccountHasNoPushUntilItIsTurnedOnAndOldSavedAccountsLoad() throws {

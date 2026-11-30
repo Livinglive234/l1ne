@@ -75,13 +75,13 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
     }
     private func say(_ id: UUID, _ text: String) { status[id] = text }
     private func syncOne(_ a: Account) async {
-        let store = AccountStore.shared, relay = RelayURL.clean(a.pushRelay, localHTTP: RelayURL.allowLocalHTTP)
+        let store = AccountStore.shared, relay = RelayURL.relay(for: a)
         let secret = Keychain.get(a.id.uuidString + ".push") ?? ""
         if a.pushMode == .none {
             if !a.pushId.isEmpty { if let relay, !secret.isEmpty { try? await RelayClient.delete(relay: relay, pushId: a.pushId, secret: secret) }; forget(a) }
             say(a.id, ""); return
         }
-        guard let relay else { say(a.id, "Enter the address of your push relay."); return }
+        guard let relay else { say(a.id, "That is not a usable relay address."); return }
         guard !token.isEmpty else { say(a.id, "Waiting for Apple to give this iPhone a push token."); return }
         let sent = defaults.string(forKey: "push.sent." + a.id.uuidString) ?? ""
         do {
@@ -103,12 +103,12 @@ final class PushManager: NSObject, PKPushRegistryDelegate, ObservableObject {
     /// The account is being removed: the relay forgets its record too.
     func removeAccount(_ a: Account) {
         defaults.removeObject(forKey: "push.sent." + a.id.uuidString)
-        guard !a.pushId.isEmpty, let relay = RelayURL.clean(a.pushRelay, localHTTP: RelayURL.allowLocalHTTP), let secret = Keychain.get(a.id.uuidString + ".push"), !secret.isEmpty else { return }
+        guard !a.pushId.isEmpty, let relay = RelayURL.relay(for: a), let secret = Keychain.get(a.id.uuidString + ".push"), !secret.isEmpty else { return }
         Task { try? await RelayClient.delete(relay: relay, pushId: a.pushId, secret: secret) }
     }
     /// For the account editor: the wake-up address and the secret to put in the PBX webhook or your own proxy; nil until the account is registered.
     func wakeInfo(_ a: Account) -> (url: String, secret: String)? {
-        guard let relay = RelayURL.clean(a.pushRelay, localHTTP: RelayURL.allowLocalHTTP), !a.pushId.isEmpty, let s = Keychain.get(a.id.uuidString + ".push"), !s.isEmpty else { return nil }
+        guard let relay = RelayURL.relay(for: a), !a.pushId.isEmpty, let s = Keychain.get(a.id.uuidString + ".push"), !s.isEmpty else { return nil }
         return (RelayURL.wake(relay, a.pushId), s)
     }
 }

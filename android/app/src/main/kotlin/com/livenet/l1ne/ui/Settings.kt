@@ -398,7 +398,8 @@ fun AccountEditorScreen(id: String?, onSubmit: ((Account, String) -> Unit)? = nu
                         FilterChip(a.pushMode == PushMode.WEBHOOK, { a = a.copy(pushMode = PushMode.WEBHOOK) }, label = { Text("PBX webhook") })
                         FilterChip(a.pushMode == PushMode.PROXY, { a = a.copy(pushMode = PushMode.PROXY) }, label = { Text("Own proxy") }) }
                     if (a.pushMode != PushMode.NONE) {
-                        Field("Relay address (https://...)", a.pushRelay, { a = a.copy(pushRelay = it) }, KeyboardType.Uri)
+                        if (app.push.relayEditable) Field("Relay address (empty: ${app.push.defaultRelay.removePrefix("https://")})", a.pushRelay, { a = a.copy(pushRelay = it) }, KeyboardType.Uri)
+                        else Text("Uses ${app.push.defaultRelay.removePrefix("https://")}: Google's push can only be sent from there.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted)
                         val st = pushStatus[a.id].orEmpty(); if (st.isNotEmpty()) Text(st, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = if (st.startsWith("Registered")) L1neColors.Brand else L1neColors.Muted)
                         savedAcc?.let { app.push.wakeInfo(it) }?.let { (url, secret) ->
                             val clip = androidx.compose.ui.platform.LocalClipboardManager.current

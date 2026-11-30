@@ -35,6 +35,16 @@ class Push(private val app: L1neApplication) {
         get() = prefs.getString("address.${transport.wire}", "") ?: ""
         private set(v) { prefs.edit().putString("address.${transport.wire}", v).apply() }
 
+    /** The relay this build uses by default, and the one that always applies with FCM (only this project holds the Firebase key). */
+    val defaultRelay: String get() = com.livenet.l1ne.BuildConfig.DEFAULT_RELAY
+    /** Whether an account may name its own relay: only with UnifiedPush, which needs no key of ours. */
+    val relayEditable: Boolean get() = transport == PushTransport.UNIFIEDPUSH
+    /** The relay an account uses: ours with FCM; with UnifiedPush the one it names, else ours. Null when what it names is not usable. */
+    fun relayFor(a: Account): String? {
+        val custom = a.pushRelay.trim()
+        return if (!relayEditable || custom.isEmpty()) RelayUrl.clean(defaultRelay, com.livenet.l1ne.BuildConfig.DEBUG) else RelayUrl.clean(custom, com.livenet.l1ne.BuildConfig.DEBUG)
+    }
+
     /** Per account: what the Push section of the account editor says. */
     val status = MutableStateFlow<Map<String, String>>(emptyMap())
     private fun say(id: String, text: String) { status.value = status.value + (id to text) }
@@ -67,13 +77,13 @@ class Push(private val app: L1neApplication) {
         for (a in app.store.accounts.value) runCatching { syncOne(a) }.onFailure { SipLog.add("[push] ${a.label.ifEmpty { a.username }}: ${it.message}") }
     }
     private fun syncOne(a: Account) {
-        val relay = RelayUrl.clean(a.pushRelay, com.livenet.l1ne.BuildConfig.DEBUG)
+        val relay = relayFor(a)
         val secret = app.store.secret("push.${a.id}")
         if (a.pushMode == PushMode.NONE) {
             if (a.pushId.isNotEmpty()) { if (relay != null && secret.isNotEmpty()) runCatching { RelayClient.delete(relay, a.pushId, secret) }; forget(a) }
             say(a.id, ""); return
         }
-        if (relay == null) { say(a.id, "Enter the address of your push relay."); return }
+        if (relay == null) { say(a.id, "That is not a usable relay address (https, or your own network in a debug build)."); return }
         val addr = address
         if (addr.isEmpty()) { say(a.id, if (transport == PushTransport.UNIFIEDPUSH) "Install a push app (such as ntfy) and choose it in Settings, Push." else "Waiting for Google to give this phone a push address."); return }
         val known = prefs.getString("sent.${a.id}", "")
@@ -95,13 +105,13 @@ class Push(private val app: L1neApplication) {
     }
     /** The account is being removed: the relay forgets its record too. */
     fun removeAccount(a: Account) {
-        val relay = RelayUrl.clean(a.pushRelay, com.livenet.l1ne.BuildConfig.DEBUG); val secret = app.store.secret("push.${a.id}")
+        val relay = relayFor(a); val secret = app.store.secret("push.${a.id}")
         if (a.pushId.isNotEmpty() && relay != null && secret.isNotEmpty()) io.execute { runCatching { RelayClient.delete(relay, a.pushId, secret) } }
         prefs.edit().remove("sent.${a.id}").apply()
     }
     /** For the account editor: the wake-up address and the secret to put in the PBX webhook or your own proxy; null until the account is registered. */
     fun wakeInfo(a: Account): Pair<String, String>? {
-        val relay = RelayUrl.clean(a.pushRelay, com.livenet.l1ne.BuildConfig.DEBUG) ?: return null; val s = app.store.secret("push.${a.id}")
+        val relay = relayFor(a) ?: return null; val s = app.store.secret("push.${a.id}")
         return if (a.pushId.isNotEmpty() && s.isNotEmpty()) RelayUrl.wakeUrl(relay, a.pushId) to s else null
     }
 

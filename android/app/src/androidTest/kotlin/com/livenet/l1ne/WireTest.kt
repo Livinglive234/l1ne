@@ -251,7 +251,7 @@ class WireTest {
         val push = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.livenet.l1ne.L1neApplication).push
         main { push.onUnregistered() }; http("/clear"); val a = account("7100") { it.copy(pushMode = com.livenet.l1ne.core.PushMode.WEBHOOK, pushRelay = "http://push.example.org") }
         main { push.onAddress("https://ntfy.example.org/up/x") }
-        waitFor("the status to say what is wrong") { push.status.value[a.id]?.contains("address of your push relay") == true }
+        waitFor("the status to say what is wrong") { push.status.value[a.id]?.contains("not a usable relay address") == true }
         Thread.sleep(500); assertFalse(serverSaw("RELAY register"), "nothing was sent")
     }
     // ZRTP, against tests/zrtp/zrtp_peer.c (started by the mock PBX on its media port)
