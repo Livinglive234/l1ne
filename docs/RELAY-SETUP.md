@@ -48,7 +48,8 @@ It answers `{"ok": true, "platforms": ["unifiedpush"]}`. UnifiedPush phones alre
 
 **Privacy:** there is no access log: the relay writes none and the Caddyfile has no `log` block. Keep it that way if you change the proxy. `docker compose logs` shows only event names ("token-gone", "push-failed").
 
-**Back up the database.** It holds the push ids and the hashes of the wake-up secrets. If it is lost, phones register again by themselves, but every PBX webhook then needs its new wake-up address and secret.
+**Backups are optional, and the project's relay keeps none.** The database holds only push ids, push tokens and secret hashes. If it is lost, phones register
+again by themselves the next time L1ne starts, and with the PBX push key the ids are derived, so the PBX hook needs no change. If you do want a copy:
 ```bash
 docker run --rm -v deploy_relay-data:/data -v "$PWD":/backup alpine tar czf /backup/relay-data.tgz -C /data .
 ```

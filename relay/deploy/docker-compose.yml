@@ -8,9 +8,12 @@ services:
     environment:
       L1NE_BEHIND_PROXY: "1"            # the only way in is through caddy, which sets X-Forwarded-For
     volumes:
-      - relay-data:/data                # push ids, tokens and secret hashes: back this up (see the guide)
+      - relay-data:/data                # push ids, tokens and secret hashes. Not backed up on purpose: if it is lost, phones register again
       - ./secrets:/secrets:ro           # the APNs key and the Firebase service-account file
     expose: ["8080"]
+    logging:                            # only "event: <kind>" lines, but keep even those small: at most 3 x 1 MB
+      driver: json-file
+      options: { max-size: "1m", max-file: "3" }
   caddy:
     image: caddy:2
     restart: unless-stopped
