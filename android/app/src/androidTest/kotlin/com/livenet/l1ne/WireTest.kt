@@ -616,7 +616,7 @@ class WireTest {
         return ctx.getSystemService(android.app.NotificationManager::class.java).activeNotifications.any { it.notification.channelId == channel }
     }
     private fun clearNotifications() { InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.app.NotificationManager::class.java).cancelAll() }
-    private fun allowNotifications() { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(InstrumentationRegistry.getInstrumentation().targetContext.packageName, "android.permission.POST_NOTIFICATIONS") }
+    private fun allowNotifications() { if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(InstrumentationRegistry.getInstrumentation().targetContext.packageName, "android.permission.POST_NOTIFICATIONS") }
     @Test fun aTextWhileL1neIsInTheBackgroundIsNotified() {
         allowNotifications(); clearNotifications(); settings.notifyMessages = true
         registered(account("7100")); http("/text?user=7100&text=ping%20from%20the%20pbx")

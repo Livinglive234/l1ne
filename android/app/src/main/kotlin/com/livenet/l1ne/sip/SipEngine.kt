@@ -400,14 +400,14 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
     enum class Security { UNKNOWN, NONE, SRTP, DTLS, ZRTP }
 
     /** ZRTP of a call: state 0 negotiating, 1 secure, 2 failed; the code to read out loud; whether it differs from earlier calls with this person. */
-    data class ZrtpState(val state: Int, val code: String, val cacheMismatch: Boolean, val knownBefore: Boolean, val verified: Boolean, val canGoClear: Boolean = false, val clearState: Int = 0, val clearedByUs: Boolean = false)
+    data class ZrtpState(val state: Int, val code: String, val cacheMismatch: Boolean, val knownBefore: Boolean, val verified: Boolean, val canGoClear: Boolean = false, val clearState: Int = 0, val clearedByUs: Boolean = false, val failure: Int = 0)
     val zrtp = MutableStateFlow<Map<Int, ZrtpState>>(emptyMap())
     /** A one-off message to show over whatever screen is up (a call that ended, and why). Clears itself. */
     val notice = MutableStateFlow<String?>(null)
     fun showNotice(text: String) { notice.value = text; main.postDelayed({ if (notice.value == text) notice.value = null }, 9000) }
     private fun zrtpChanged(call: Int, packed: String) {
         val f = packed.split("|"); if (f.size < 6) return
-        val z = ZrtpState(f[0].toIntOrNull() ?: 0, f[1], f[2] == "1", f[3] == "1", f[4] == "1", f.getOrNull(6) == "1", f.getOrNull(7)?.toIntOrNull() ?: 0, f.getOrNull(8) == "1")
+        val z = ZrtpState(f[0].toIntOrNull() ?: 0, f[1], f[2] == "1", f[3] == "1", f[4] == "1", f.getOrNull(6) == "1", f.getOrNull(7)?.toIntOrNull() ?: 0, f.getOrNull(8) == "1", f.getOrNull(5)?.toIntOrNull() ?: 0)
         zrtp.value = zrtp.value + (call to z)
         if (z.state == 3) encryption.value = encryption.value + (call to Security.NONE)          // switched to unencrypted: the screen says so at once, not at the next statistics round
         val acc = store.account(_calls.value.firstOrNull { it.id == call }?.accountID)

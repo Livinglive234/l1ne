@@ -11,6 +11,9 @@ mkdir -p vendor/openssl-dl
 if [ ! -d vendor/pjproject ]; then
   git clone --depth 1 --branch 2.17 https://github.com/pjsip/pjproject.git vendor/pjproject
 fi
+# The tag could be moved: check that it is the exact commit this project was built and reviewed against.
+PJ_COMMIT=5a457451fa2712ba18e12b01738e8ff3af2b26fd
+[ "$(git -C vendor/pjproject rev-parse HEAD)" = "$PJ_COMMIT" ] || { echo "vendor/pjproject is not pjproject 2.17 at $PJ_COMMIT" >&2; exit 1; }
 OSSL=openssl-3.5.9
 SHA=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
 if [ ! -d "vendor/openssl-dl/$OSSL" ]; then

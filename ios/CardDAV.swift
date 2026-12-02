@@ -18,7 +18,7 @@ enum CardDAV {
 
     static func fetch(url: URL, username: String, password: String) async throws -> VCard.Result {
         guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { throw Failure.badURL }
-        let auth = Auth(username: username, password: password)
+        let auth = Auth(username: username, password: password, host: url.host?.lowercased() ?? "")
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 30
         let session = URLSession(configuration: cfg, delegate: auth, delegateQueue: nil)
@@ -54,7 +54,8 @@ enum CardDAV {
         guard lcode == 207 else { throw Failure.status(lcode) }
         var texts: [String] = []
         for href in MultiStatus.texts(ldata, element: "href").prefix(3000) where href.lowercased().hasSuffix(".vcf") {
-            guard let card = URL(string: href, relativeTo: url)?.absoluteURL else { continue }
+            guard let card = URL(string: href, relativeTo: url)?.absoluteURL,
+                  card.scheme == url.scheme, card.host?.lowercased() == url.host?.lowercased(), card.port == url.port else { continue }   // the address book's own server only
             if let (d, r) = try? await session.data(from: card), (r as? HTTPURLResponse)?.statusCode == 200 {
                 texts.append(String(decoding: d, as: UTF8.self))
             }
@@ -64,13 +65,13 @@ enum CardDAV {
 
     /// Answers Basic and Digest challenges with the saved credentials, once.
     private final class Auth: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-        let username: String, password: String
-        init(username: String, password: String) { self.username = username; self.password = password }
+        let username: String, password: String, host: String      // the address book's own server: no other host is given the password
+        init(username: String, password: String, host: String) { self.username = username; self.password = password; self.host = host }
         func urlSession(_ s: URLSession, task: URLSessionTask, didReceive c: URLAuthenticationChallenge,
                         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
             let m = c.protectionSpace.authenticationMethod
             guard (m == NSURLAuthenticationMethodHTTPBasic || m == NSURLAuthenticationMethodHTTPDigest),
-                  c.previousFailureCount == 0, !username.isEmpty else {
+                  c.previousFailureCount == 0, !username.isEmpty, c.protectionSpace.host.lowercased() == host else {
                 completionHandler(.performDefaultHandling, nil); return
             }
             completionHandler(.useCredential, URLCredential(user: username, password: password, persistence: .forSession))

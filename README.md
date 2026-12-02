@@ -16,8 +16,8 @@ Built on [PJSIP](https://github.com/pjsip/pjproject), with SwiftUI on iOS and Je
 - **Easy setup.** Type three details, scan a QR code, or open a setup link. Linphone-style configuration files work too.
 
 > **Status: early but usable.** Both apps make and receive calls and are being tested against a real FreePBX server. Calls arrive while the app is
-> open or running in the background on Android. Waking an iPhone for a call while the app is closed needs push notifications, which are designed
-> but **not built yet** (see [Incoming calls in the background](#incoming-calls-in-the-background)). The [roadmap](docs/ROADMAP.md) lists what is next.
+> open or running in the background on Android. Push wake-ups are built: proven end to end on Android (Google edition, a real FreePBX call); the iPhone
+> side is ready but waits for a paid Apple developer account (see [Incoming calls in the background](#incoming-calls-in-the-background)). The [roadmap](docs/ROADMAP.md) lists what is next.
 
 ## Getting started
 
@@ -84,23 +84,24 @@ These are GPL-covered builds; see [LICENSING.md](LICENSING.md) for what that mea
 - SIP passwords are kept in the iOS Keychain or the Android Keystore, never in plain files.
 - The app never reads your phone's address book. Contacts that arrive through an import stay inside L1ne.
 - The iOS privacy manifest declares no tracking and no data collection.
-- If you turn on push in future, the push relay stores only a device push token. Details and the exact rules are in [docs/PUSH.md](docs/PUSH.md).
+- Push is off for each new account. When it is on, the push relay stores only a random push id, the phone's push token (or UnifiedPush address), the platform,
+  a hash of the wake-up secret and two dates (no SIP login, server, extension, number, name or contact), and keeps no request logs. Details in [docs/PUSH.md](docs/PUSH.md).
 
 ## Incoming calls in the background
 
 iOS suspends apps, and a suspended app cannot keep its SIP registration alive, so a call can only wake an iPhone through an Apple VoIP push.
 Android can keep L1ne running with a small foreground notification, so it works there today.
 
-L1ne is designed so that **nobody has to hand their SIP login to a third party**. The plan, per account:
+Nobody has to hand their SIP login to a third party. There are three setups (how-to for each in [docs/PUSH-SETUP.md](docs/PUSH-SETUP.md)):
 
-| Option | PBX setup | Who holds your SIP login | Status |
+| Setup | PBX side | Who holds your SIP login | Status |
 |---|---|---|---|
-| **No push** (default) | none; calls arrive while L1ne is open, and the app says so plainly | your phone only | works today |
-| **Webhook push** | one snippet pasted into your PBX (FreePBX/Asterisk first) | your phone only | designed |
-| **Self-hosted proxy** | run the open-source proxy yourself | your own server | designed |
+| **No push** | none; calls arrive while L1ne is open (on Android also with "Keep L1ne connected") | your phone only | works |
+| **A PBX hook** | one dialplan hook calls the push relay when a call, text, voicemail or missed call arrives | your phone only | calls proven on Android with FreePBX; iPhone waits for an Apple account |
+| **Your own proxy** | a server you run registers for the phone and calls the relay | your own server | outlined, not tested |
 
-There is deliberately no hosted service that keeps your registration alive for you. The design, the data rules for the push relay and the wake-up
-sequence are in [docs/PUSH.md](docs/PUSH.md).
+The push relay is open source (`relay/`). The official iPhone and Google edition builds only work with the project's relay; the main Android APK
+(UnifiedPush) can use your own. Design and data rules: [docs/PUSH.md](docs/PUSH.md).
 
 ## Building from source
 

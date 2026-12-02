@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # A release is a pushed tag like v0.1.0, or a manual run that was given a tag name. Everything else is an ordinary debug build.
       - name: Work out the version
@@ -52,14 +52,11 @@ jobs:
         run: |
           [ -n "$KEYSTORE_B64" ] || { echo "::error::The signing key secrets (L1NE_KEYSTORE_BASE64 and friends) are not set"; exit 1; }
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/l1ne-release.p12"
-          {
-            echo "L1NE_KEYSTORE=$RUNNER_TEMP/l1ne-release.p12"
-            echo "L1NE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "L1NE_KEY_ALIAS=$KEY_ALIAS"
-            echo "L1NE_KEY_PASSWORD=$KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
+          chmod 600 "$RUNNER_TEMP/l1ne-release.p12"
+          # Only the path goes to later steps. The passwords are given to the two signing steps alone (their own env:), not to every step through $GITHUB_ENV.
+          echo "L1NE_KEYSTORE=$RUNNER_TEMP/l1ne-release.p12" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
@@ -76,7 +73,7 @@ jobs:
       # PJSIP and OpenSSL take a long time to compile and rarely change, so they are cached.
       - name: Restore the native libraries
         id: native
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: vendor/android
           key: android-native-${{ env.NDK_VERSION }}-${{ hashFiles('scripts/lib.sh', 'scripts/build-android-native.sh', 'scripts/pj-config-common.h', 'scripts/build-opus.sh', 'scripts/fetch-deps.sh', 'scripts/patches/**') }}
@@ -88,7 +85,7 @@ jobs:
           scripts/build-android-native.sh arm64-v8a
           scripts/build-android-native.sh armeabi-v7a
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
       # The lint tool that release builds run comes from Maven Central, which now and then answers GitHub's shared machines with "429 Too Many Requests".
       # It is fetched first, with retries. Ordinary builds on main fetch it too, so the cache they save already holds it when a release is built.
@@ -103,6 +100,10 @@ jobs:
 
       - name: Unit tests and APK
         working-directory: android
+        env:
+          L1NE_KEYSTORE_PASSWORD: ${{ secrets.L1NE_KEYSTORE_PASSWORD }}
+          L1NE_KEY_ALIAS: ${{ secrets.L1NE_KEY_ALIAS }}
+          L1NE_KEY_PASSWORD: ${{ secrets.L1NE_KEY_PASSWORD }}
         run: |
           if [ -n "$RELEASE_TAG" ]; then
             # one APK per architecture, plus a universal one
@@ -137,27 +138,39 @@ jobs:
           FCM_APP_ID: ${{ secrets.L1NE_FCM_APP_ID }}
           FCM_API_KEY: ${{ secrets.L1NE_FCM_API_KEY }}
           FCM_SENDER_ID: ${{ secrets.L1NE_FCM_SENDER_ID }}
+          L1NE_KEYSTORE_PASSWORD: ${{ secrets.L1NE_KEYSTORE_PASSWORD }}
+          L1NE_KEY_ALIAS: ${{ secrets.L1NE_KEY_ALIAS }}
+          L1NE_KEY_PASSWORD: ${{ secrets.L1NE_KEY_PASSWORD }}
         working-directory: android
         run: |
           if [ -z "$FCM_PROJECT_ID" ] || [ -z "$FCM_APP_ID" ] || [ -z "$FCM_API_KEY" ]; then echo "The Firebase project is not configured: no Google edition."; exit 0; fi
           ./gradlew --no-daemon -Pl1ne.splits=true -Pl1ne.fcm=true "-Pl1ne.fcm.projectId=$FCM_PROJECT_ID" "-Pl1ne.fcm.appId=$FCM_APP_ID" "-Pl1ne.fcm.apiKey=$FCM_API_KEY" "-Pl1ne.fcm.senderId=$FCM_SENDER_ID" :app:assembleRelease
           cd ..
           for abi in arm64-v8a armeabi-v7a universal; do cp "android/app/build/outputs/apk/release/app-$abi-release.apk" "L1ne-${RELEASE_TAG}-android-google-$abi.apk"; done
+          # Google Play takes an App Bundle, not APKs: the Google edition as one .aab, signed with the same (upload) key.
+          (cd android && ./gradlew --no-daemon -Pl1ne.fcm=true "-Pl1ne.fcm.projectId=$FCM_PROJECT_ID" "-Pl1ne.fcm.appId=$FCM_APP_ID" "-Pl1ne.fcm.apiKey=$FCM_API_KEY" "-Pl1ne.fcm.senderId=$FCM_SENDER_ID" :app:bundleRelease)
+          cp android/app/build/outputs/bundle/release/app-release.aab "L1ne-${RELEASE_TAG}-android-google-play.aab"
 
-      - uses: actions/upload-artifact@v7
+      - name: Remove the signing key
+        if: always() && env.RELEASE_TAG != ''
+        run: rm -f "$RUNNER_TEMP/l1ne-release.p12"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: L1ne-android
-          path: L1ne-*.apk
+          path: |
+            L1ne-*.apk
+            L1ne-*.aab
           if-no-files-found: error
 
       # The same native libraries, for the Windows and macOS build jobs below.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-native-libs
           path: vendor/android
           retention-days: 1
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: android-test-reports
@@ -177,8 +190,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
@@ -189,11 +202,11 @@ jobs:
           SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; [ -f "$SM.bat" ] && SM="$SM.bat"
           yes | "$SM" --licenses > /dev/null || true
           "$SM" "ndk;$NDK_VERSION" "platforms;android-36"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: android-native-libs
           path: vendor/android
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
       - name: Debug APK
         working-directory: android
         run: ./gradlew --no-daemon :app:assembleDebug
@@ -208,8 +221,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: L1ne-android
           path: dist

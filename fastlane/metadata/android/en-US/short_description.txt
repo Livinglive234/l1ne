@@ -1,0 +1,1 @@
+Privacy-minded SIP phone for your own phone system (FreePBX, Asterisk, hosted SIP)

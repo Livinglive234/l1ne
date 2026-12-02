@@ -12,7 +12,7 @@ typedef struct { uint8_t zid[12]; zrtp_cache_entry e; int has; } store_t;
 
 typedef struct side {
     zrtp_t *z; struct side *peer; store_t *cache;
-    zrtp_keys rx, tx; int got_rx, got_tx; int cleared, cleared_by_us; char sas[ZRTP_SAS_MAX]; int mismatch, known, failed, fail_code;
+    zrtp_keys rx, tx; int got_rx, got_tx; int cleared, cleared_by_us; char sas[ZRTP_SAS_MAX]; int mismatch, known, failed, fail_code, verified_before;
     uint8_t q[64][ZRTP_MAX_PACKET]; size_t qn[64]; int qh, qt;
 } side;
 
@@ -33,7 +33,7 @@ static void send_cb(void *u, const uint8_t *p, size_t n) {
 }
 static void rx_cb(void *u, const zrtp_keys *k) { side *s = u; s->rx = *k; s->got_rx = 1; }
 static void sec_cb(void *u, const zrtp_keys *k) { side *s = u; s->tx = *k; s->got_tx = 1; }
-static void sas_cb(void *u, const char *sas, int known, int mismatch, int verified) { side *s = u; strcpy(s->sas, sas); s->known = known; s->mismatch = mismatch; (void)verified; }
+static void sas_cb(void *u, const char *sas, int known, int mismatch, int verified) { side *s = u; strcpy(s->sas, sas); s->known = known; s->mismatch = mismatch; s->verified_before = verified; }
 static void clear_cb(void *u, int by_us) { side *s = u; s->cleared = 1; s->cleared_by_us = by_us; }
 static void fail_cb(void *u, zrtp_failure w, int code) { side *s = u; s->failed = 1; s->fail_code = code; (void)w; }
 static int load_cb(void *u, const uint8_t *zid, zrtp_cache_entry *e) { side *s = u; if (s->cache->has && !memcmp(s->cache->zid, zid, 12)) { *e = s->cache->e; return 1; } return 0; }
@@ -105,6 +105,29 @@ int main(void) {
     zrtp_set_verified(a.z, 1);
     CHECK(memcmp(ca.e.rs1, before, 32) != 0 && ca.e.verified, "after the user confirms the code the secret is stored and marked verified");
     zrtp_free(a.z); zrtp_free(b.z);
+
+    /* security review finding 1: a mismatch with a VERIFIED contact (a man in the middle) must not keep the mark or save the new secret */
+    cb = (store_t){0}; clock_ms += 100000; sent_count = 0; memcpy(before, ca.e.rs1, 32);
+    make(&a, &ca, 0xA1, 777); make(&b, &cb, 0xB2, 888); both_start(&a, &b); run(&a, &b, 10000);
+    CHECK(zrtp_is_secure(a.z) && a.mismatch, "a mismatch with a verified contact is reported");
+    CHECK(!a.verified_before, "the screen is not told the contact is verified, so it asks to compare the code");
+    CHECK(!ca.e.verified && !memcmp(ca.e.rs1, before, 32), "the saved mark is cleared and the new secret is not saved without the user");
+    zrtp_free(a.z); zrtp_free(b.z);
+    /* the next call still sees the mismatch (the attacker did not become known) */
+    clock_ms += 100000; sent_count = 0; cb = (store_t){0};
+    make(&a, &ca, 0xA1, 779); make(&b, &cb, 0xB2, 889); both_start(&a, &b); run(&a, &b, 10000);
+    CHECK(a.mismatch && !a.verified_before, "the next call still warns");
+    zrtp_free(a.z); zrtp_free(b.z);
+
+    /* a=zrtp-hash (section 8.1): the right hash works; a Hello that is not the announced one is ignored */
+    { ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0; uint8_t hb[32];
+      make(&a, &ca, 0xA1, 901); make(&b, &cb, 0xB2, 902); zrtp_hello_hash(b.z, hb); zrtp_expect_peer_hello(a.z, hb); both_start(&a, &b); run(&a, &b, 10000);
+      CHECK(zrtp_is_secure(a.z) && zrtp_is_secure(b.z), "a Hello that matches the SDP's zrtp-hash is accepted");
+      zrtp_free(a.z); zrtp_free(b.z);
+      ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0;
+      make(&a, &ca, 0xA1, 903); make(&b, &cb, 0xB2, 904); memset(hb, 0x5a, 32); zrtp_expect_peer_hello(a.z, hb); both_start(&a, &b); run(&a, &b, 3000);
+      CHECK(!zrtp_is_secure(a.z), "a Hello that does not match the SDP's zrtp-hash is never used");
+      zrtp_free(a.z); zrtp_free(b.z); }
 
     /* packet loss: every third packet is lost */
     ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0; drop_every = 3;

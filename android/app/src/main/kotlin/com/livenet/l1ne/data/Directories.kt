@@ -86,10 +86,12 @@ class DirectorySync(private val dirs: DirectoryStore, private val contacts: Cont
 
     private fun ldap(s: DirectorySource, password: String): VCard.Result {
         val domain = (accounts.account(s.accountID) ?: accounts.selected)?.domain?.lowercase() ?: ""
-        val util = SSLUtil(); val conn = when (s.security) {
-            LdapSecurity.LDAPS -> LDAPConnection(util.createSSLSocketFactory(), s.host, s.port)
-            LdapSecurity.STARTTLS -> LDAPConnection(s.host, s.port).also { it.processExtendedOperation(com.unboundid.ldap.sdk.extensions.StartTLSExtendedRequest(util.createSSLContext())) }
-            LdapSecurity.NONE -> LDAPConnection(s.host, s.port) }
+        // The library's default verifier accepts any name on the certificate: check that it is this server's.
+        val util = SSLUtil(); val opts = com.unboundid.ldap.sdk.LDAPConnectionOptions().apply { sslSocketVerifier = com.unboundid.util.ssl.HostNameSSLSocketVerifier(false) }
+        val conn = when (s.security) {
+            LdapSecurity.LDAPS -> LDAPConnection(util.createSSLSocketFactory(), opts, s.host, s.port)
+            LdapSecurity.STARTTLS -> LDAPConnection(opts, s.host, s.port).also { it.processExtendedOperation(com.unboundid.ldap.sdk.extensions.StartTLSExtendedRequest(util.createSSLContext())) }
+            LdapSecurity.NONE -> LDAPConnection(opts, s.host, s.port) }
         conn.use {
             if (s.bindDN.isNotEmpty()) it.bind(s.bindDN, password)
             val attrs = mutableSetOf("cn", "displayName", "givenName", "sn", s.nameAttr, s.sipAttr).apply { if (s.phoneAsExtension) add(s.phoneAttr) }

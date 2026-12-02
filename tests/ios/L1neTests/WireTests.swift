@@ -105,7 +105,8 @@ final class WireTests: XCTestCase {
     func testRegistersOverUdpToo() throws { try registered(account("7100", transport: .udp)); XCTAssertTrue(serverSaw("via=udp")) }
     func testADisabledAccountDoesNotRegister() {
         let a = account("7100") { $0.enabled = false }; register(a); pause(1.5)
-        XCTAssertEqual(status(a), "Off"); XCTAssertFalse(serverSaw("REGISTER"))
+        // the previous test's account may still be unregistering (expires=0) as this one starts: only a registration counts
+        XCTAssertEqual(status(a), "Off"); XCTAssertFalse(serverLog().split(separator: "\n").contains { $0.contains("REGISTER 7100 -> 200") && !$0.contains("expires=0") })
     }
 
     // MARK: calls

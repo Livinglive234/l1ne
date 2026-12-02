@@ -44,7 +44,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
+	<true/>
 	<key>L1neDefaultRelay</key>
 	<string>https://push.l1ne.livenet.host</string>
 	<key>L1neVersionLabel</key>

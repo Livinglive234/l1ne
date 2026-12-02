@@ -63,7 +63,7 @@ JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nZrtpOptions(JNIEnv *e, 
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nZrtpGoClear(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); return l1ne_zrtp_call_go_clear(call) ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nZrtpResumeClear(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); l1ne_zrtp_call_resume_clear(call); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nZrtpVerified(JNIEnv *e, jclass c, jint call, jboolean on) { (void)e; (void)c; reg_thread(); l1ne_zrtp_call_verified(call, on ? 1 : 0); }
-static void on_incoming(pjsua_acc_id acc, pjsua_call_id call, pjsip_rx_data *rd) { (void)acc; if (call >= 0 && call < PJSUA_MAX_CALLS) { l1ne_call_gone(call); g_auto[call] = l1ne_invite_auto_answer(rd); } send_call(call, "incoming"); }
+static void on_incoming(pjsua_acc_id acc, pjsua_call_id call, pjsip_rx_data *rd) { if (call >= 0 && call < PJSUA_MAX_CALLS) { l1ne_call_gone(call); g_auto[call] = l1ne_invite_auto_answer(rd) && l1ne_invite_from_registrar(acc, rd); } send_call(call, "incoming"); }
 static void on_call_state(pjsua_call_id call, pjsip_event *e) {
     (void)e; pjsua_call_info ci;
     if (pjsua_call_get_info(call, &ci) == 0 && ci.state == PJSIP_INV_STATE_CONFIRMED && ci.media_status == PJSUA_CALL_MEDIA_ACTIVE && ci.conf_slot >= 0) { l1ne_media_up(call); }   /* belt and braces */
@@ -105,7 +105,12 @@ static void on_xfer_status(pjsua_call_id c, int code, const pj_str_t *txt, pj_bo
 
 static void log_cb(int level, const char *data, int len) {
     /* pjlib log writer: android log, and the in-app SIP log */
+#ifdef NDEBUG
+    /* release builds: only errors reach the system log, never SIP traffic (it holds digests, SDES keys and message text); the in-app log redacts those */
+    if (level <= 2) __android_log_print(ANDROID_LOG_ERROR, "pjsip", "%.*s", len, data);
+#else
     __android_log_print(level <= 2 ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, "pjsip", "%.*s", len, data);
+#endif
     if (len <= 0 || !g_cls) return;
     char buf[4096]; int n = len < (int)sizeof buf - 1 ? len : (int)sizeof buf - 1;
     for (int i = 0; i < n; i++) { unsigned char c = (unsigned char)data[i]; buf[i] = (c >= 32 && c < 127) || c == '\n' || c == '\r' || c == '\t' ? (char)c : '?'; }   /* plain ASCII only: JNI needs valid UTF-8 */
@@ -121,7 +126,7 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nInit(JNIEnv *env, jclas
     l1ne_zrtp_init(g_zrtp_path, zrtp_listener, NULL);
     pjsua_config cfg; pjsua_config_default(&cfg); cfg.max_calls = 4;
     cfg.cb.on_incoming_call = on_incoming; cfg.cb.on_call_state = on_call_state; cfg.cb.on_call_media_state = on_media_state;
-    cfg.cb.on_buddy_state = l1ne_presence_on_buddy_state; cfg.cb.on_reg_state = on_reg_state; cfg.cb.on_mwi_info = on_mwi; cfg.cb.on_pager2 = on_pager; cfg.cb.on_pager_status2 = on_pager_status; cfg.cb.on_call_transfer_status = on_xfer_status; cfg.cb.on_create_media_transport = l1ne_zrtp_on_create_media_transport;
+    cfg.cb.on_buddy_state = l1ne_presence_on_buddy_state; cfg.cb.on_reg_state = on_reg_state; cfg.cb.on_reg_state2 = l1ne_autoanswer_on_reg_state2; cfg.cb.on_mwi_info = on_mwi; cfg.cb.on_pager2 = on_pager; cfg.cb.on_pager_status2 = on_pager_status; cfg.cb.on_call_transfer_status = on_xfer_status; cfg.cb.on_create_media_transport = l1ne_zrtp_on_create_media_transport;
     pjsua_logging_config lc; pjsua_logging_config_default(&lc); lc.console_level = 0; lc.level = 5; lc.cb = log_cb;
     pjsua_media_config mc; pjsua_media_config_default(&mc); mc.snd_auto_close_time = 5;
     if ((st = pjsua_init(&cfg, &lc, &mc)) != PJ_SUCCESS) return st;

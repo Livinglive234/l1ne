@@ -107,7 +107,11 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
                     text = { Text("They asked to continue this call without encryption. Nothing is being sent until you decide. Anyone on the network could hear the rest of the call.") },
                     confirmButton = { TextButton({ engine.continueUnencrypted(call.id) }) { Text("Continue unencrypted", color = CallDanger) } },
                     dismissButton = { TextButton({ engine.hangup(call.id) }) { Text("Hang up") } })
-            } else Label(Icons.Filled.LockOpen, if (app.store.account(call.accountID)?.media == com.livenet.l1ne.core.Media.ZRTP) "Not encrypted: the other side has no ZRTP" else "Not encrypted", CallDanger)
+            } else Label(Icons.Filled.LockOpen, when {
+                zrtpState[call.id]?.state == 2 && zrtpState[call.id]?.failure == 3 -> "Not encrypted: the key exchange was tampered with. Someone may be listening"   // ZRTP_FAIL_ATTACK
+                zrtpState[call.id]?.state == 2 && zrtpState[call.id]?.failure == 2 -> "Not encrypted: the key exchange was broken off (an error from the other side, or interference)"
+                app.store.account(call.accountID)?.media == com.livenet.l1ne.core.Media.ZRTP -> "Not encrypted: the other side has no ZRTP"
+                else -> "Not encrypted" }, CallDanger)
             else -> if (app.store.account(call.accountID)?.media == com.livenet.l1ne.core.Media.ZRTP) Label(Icons.Filled.Lock, "Securing the call (ZRTP)…", CallMuted) }
         autoAnswered[call.id]?.let { mic -> Label(Icons.Filled.Hearing, if (mic) "Answered automatically · your microphone is ON" else "Answered automatically · your microphone is off", if (mic) CallDanger else CallBrand) }
         consults[call.id]?.let { original ->                       // an attended transfer: this call asks the new person, the caller is on hold

@@ -11,6 +11,12 @@ extern "C" {
  * "info=alert-autoanswer", "info=auto-answer", "Auto Answer" or "intercom" (Asterisk paging and intercom, Cisco, Polycom, Yealink, Grandstream). */
 int l1ne_invite_auto_answer(const pjsip_rx_data *rdata);
 
+/* Caller ID can be faked by anyone who can reach the phone, so an auto-answer request is only honoured when the INVITE came from the
+ * address that answered this account's last successful registration (its registrar or outbound proxy). Set as pjsua's on_reg_state2. */
+void l1ne_autoanswer_on_reg_state2(pjsua_acc_id acc, pjsua_reg_info *info);
+/* 1 when the INVITE came from that address. */
+int l1ne_invite_from_registrar(pjsua_acc_id acc, const pjsip_rx_data *rdata);
+
 #ifdef __cplusplus
 }
 #endif

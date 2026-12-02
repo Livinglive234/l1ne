@@ -30,3 +30,18 @@ int l1ne_invite_auto_answer(const pjsip_rx_data *rdata) {
     pjsip_msg *msg = rdata->msg_info.msg;
     return header_has(msg, "Alert-Info", alert, sizeof alert / sizeof *alert) || header_has(msg, "Call-Info", call, sizeof call / sizeof *call);
 }
+
+static char g_reg_from[PJSUA_MAX_ACC][PJ_INET6_ADDRSTRLEN + 1];
+
+void l1ne_autoanswer_on_reg_state2(pjsua_acc_id acc, pjsua_reg_info *info) {
+    if (acc < 0 || acc >= PJSUA_MAX_ACC || !info || !info->cbparam) return;
+    const pjsip_rx_data *rd = info->cbparam->rdata;
+    if (info->cbparam->code / 100 == 2 && info->cbparam->expiration > 0 && rd) {
+        strncpy(g_reg_from[acc], rd->pkt_info.src_name, sizeof g_reg_from[acc] - 1); g_reg_from[acc][sizeof g_reg_from[acc] - 1] = 0;
+    } else if (info->cbparam->code / 100 == 2 || info->cbparam->code >= 300) g_reg_from[acc][0] = 0;     /* unregistered or failed: trust nobody */
+}
+
+int l1ne_invite_from_registrar(pjsua_acc_id acc, const pjsip_rx_data *rdata) {
+    if (acc < 0 || acc >= PJSUA_MAX_ACC || !rdata || !g_reg_from[acc][0]) return 0;
+    return strcmp(rdata->pkt_info.src_name, g_reg_from[acc]) == 0;
+}

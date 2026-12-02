@@ -30,7 +30,9 @@ object CardDav {
         val (lc, ld) = req(url, "PROPFIND", """<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D:propfind>"""); if (lc != 207) fail(lc)
         val cards = ArrayList<String>()
         for (href in texts(ld, "href").take(3000).filter { it.lowercase().endsWith(".vcf") }) runCatching {
-            val b = Request.Builder().url(java.net.URL(java.net.URL(url), href)); auth?.let { b.header("Authorization", it) }
+            val base = java.net.URL(url); val card = java.net.URL(base, href)
+            if (card.protocol != base.protocol || !card.host.equals(base.host, true) || card.port != base.port) return@runCatching   // the login goes to the address book's own server only
+            val b = Request.Builder().url(card); auth?.let { b.header("Authorization", it) }
             http.newCall(b.build()).execute().use { r -> if (r.code == 200) cards.add(r.body?.string() ?: "") } }
         return VCard.parse(cards.joinToString("\n"))
     }

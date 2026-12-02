@@ -61,18 +61,28 @@ def chosen_ok(pid, secret): return bool(CHOSEN.match(pid or "") and CHOSEN.match
 class Gone(Exception): """The provider says this token or endpoint is no longer valid: the record is deleted."""
 class Failed(Exception): """The provider could not be reached or refused for another reason."""
 
-def endpoint_allowed(url, allow_private):
-    """A UnifiedPush endpoint is an address the phone chose, so this server would POST to whatever a stranger registers: only https to public addresses (unless allowed)."""
+def endpoint_shape_ok(url, allow_private):
+    """A UnifiedPush endpoint is an address the phone chose: https only (plain http only when private endpoints are allowed, for tests)."""
     u = urlparse(url)
     if u.scheme not in ("https", "http") or not u.hostname: return False
-    if allow_private: return True
-    if u.scheme != "https": return False
+    return allow_private or u.scheme == "https"
+
+async def resolve_endpoint(url, allow_private):
+    """The address to connect to, or None. The name is resolved once, without blocking the server (a slow DNS name cannot stall other
+    wake-ups) and every answer must be a public address; the POST then goes to that exact address, so a name that answers differently
+    the second time (DNS rebinding) cannot point this server at an internal one."""
+    if not endpoint_shape_ok(url, allow_private): return None
+    u = urlparse(url)
     try:
-        for fam, _, _, _, sa in socket.getaddrinfo(u.hostname, u.port or 443, type=socket.SOCK_STREAM):
-            ip = ipaddress.ip_address(sa[0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified: return False
-        return True
-    except OSError: return False
+        infos = await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80), type=socket.SOCK_STREAM), 5)
+    except (OSError, asyncio.TimeoutError): return None
+    ips = [ipaddress.ip_address(sa[0].split("%")[0]) for *_, sa in infos]
+    if not ips or (not allow_private and not all(ip.is_global and not ip.is_multicast for ip in ips)): return None
+    return ips[0]
+
+def pinned_url(url, ip):
+    u = urlparse(url); host = f"[{ip}]" if ip.version == 6 else str(ip)
+    return u._replace(netloc=host + (f":{u.port}" if u.port else "")).geturl()
 
 EVENTS = ("call", "message", "voicemail", "missed")             # what a wake-up can be for. It carries the kind and nothing else: no sender, no text, no number
 ALERT_TEXT = {"message": "New message", "voicemail": "New voicemail", "missed": "Missed call"}          # the only words an iPhone alert ever shows
@@ -139,8 +149,12 @@ class UnifiedPush:
     def __init__(self, allow_private=False): self.allow_private = allow_private; self.client = httpx.AsyncClient(timeout=10, follow_redirects=False)
     def enabled(self): return True
     async def send(self, token, sandbox, call_id, event="call", alert_token=None):
-        if not endpoint_allowed(token, self.allow_private): raise Gone()
-        try: r = await self.client.post(token, content=json.dumps({"call_id": call_id, "event": event}), headers={"content-type": "application/json", "urgency": "high", "ttl": "30"})
+        ip = await resolve_endpoint(token, self.allow_private)
+        if ip is None: raise Failed("unifiedpush endpoint not allowed or not resolvable")
+        u = urlparse(token)
+        try: r = await self.client.post(pinned_url(token, ip), content=json.dumps({"call_id": call_id, "event": event}),
+                                        headers={"host": u.netloc.rsplit("@", 1)[-1], "content-type": "application/json", "urgency": "high", "ttl": "30"},
+                                        extensions={"sni_hostname": u.hostname})      # the certificate is still checked against the name
         except httpx.HTTPError: raise Failed("unifiedpush unreachable")
         if r.status_code < 300: return
         if r.status_code in (404, 410): raise Gone()
@@ -181,7 +195,7 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
         platform, token = j.get("platform"), j.get("token")
         if platform not in PLATFORMS or not isinstance(token, str) or not token or len(token) > 2048: return None
         if platform == "apns" and not all(c in "0123456789abcdefABCDEF" for c in token): return None
-        if platform == "unifiedpush" and not endpoint_allowed(token, allow_private): return None
+        if platform == "unifiedpush" and not endpoint_shape_ok(token, allow_private): return None
         if not senders[platform].enabled(): return None
         return platform, token, bool(j.get("sandbox"))
 
@@ -195,6 +209,7 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
         except Exception: return web.json_response({"error": "bad request"}, status=400)
         p = parse(j) if isinstance(j, dict) else None
         if not p: return web.json_response({"error": "bad platform, token or endpoint, or that platform is not set up on this relay"}, status=400)
+        if p[0] == "unifiedpush" and await resolve_endpoint(p[1], allow_private) is None: return web.json_response({"error": "that endpoint is not a public https address"}, status=400)
         want_id, want_secret = j.get("push_id"), j.get("secret")
         if want_id is not None or want_secret is not None:                     # chosen by the phone (derived from the PBX's push key)
             if not chosen_ok(want_id, want_secret): return web.json_response({"error": "a chosen push id and secret must each be 32 to 128 letters, digits, - or _, and different"}, status=400)
@@ -214,6 +229,7 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
         except Exception: return web.json_response({"error": "bad request"}, status=400)
         p = parse(j) if isinstance(j, dict) else None
         if not p: return web.json_response({"error": "bad platform, token or endpoint"}, status=400)
+        if p[0] == "unifiedpush" and await resolve_endpoint(p[1], allow_private) is None: return web.json_response({"error": "that endpoint is not a public https address"}, status=400)
         store.update(row[0], *p); store.set_alert(row[0], alert_of(j)); return web.json_response({"ok": True})
 
     @routes.delete("/v1/devices/{pid}")

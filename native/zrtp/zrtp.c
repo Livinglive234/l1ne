@@ -81,6 +81,7 @@ struct zrtp {
 
     msg_t hello, peer_hello, commit, dh1, dh2, confirm;      /* confirm: the Confirm we sent last */
     int have_peer_hello, hello_acked, initiator;
+    uint8_t expect_hello[32]; int have_expect;      /* the peer's a=zrtp-hash from the SDP, when it sent one */
     uint8_t peer_h3[32], peer_h2[32], peer_h1[32];           /* the other side's hash chain as it is revealed */
     int auth;                                                /* chosen SRTP authentication: 0 = HS32, 1 = HS80, 2 = GCM (AES-GCM, RFC 7714) */
     int aes256;                                              /* chosen cipher: 1 = AES3 (AES-256), 0 = AES1 (AES-128) */
@@ -152,7 +153,7 @@ static BIGNUM *dh_p(void) { return BN_bin2bn(DH3K_P, sizeof DH3K_P, NULL); }
 
 static int dh_generate(zrtp_t *z) {
     if (z->x) return 1;
-    uint8_t sec[32]; BN_CTX *c = BN_CTX_new(); BIGNUM *p = dh_p(), *g = BN_new(), *pub = BN_new();
+    uint8_t sec[64];   /* 512-bit exponent: RFC 6189 section 5.1.5 asks for twice the cipher strength, so AES-256 needs 512 (it costs one larger exponentiation per call) */ BN_CTX *c = BN_CTX_new(); BIGNUM *p = dh_p(), *g = BN_new(), *pub = BN_new();
     int ok = c && p && g && pub && rnd(sec, sizeof sec);
     if (ok) { sec[0] |= 0x80; z->x = BN_bin2bn(sec, sizeof sec, NULL); BN_set_word(g, 2); ok = z->x && BN_mod_exp(pub, g, z->x, p, c); }
     OPENSSL_cleanse(sec, sizeof sec);
@@ -289,6 +290,13 @@ void zrtp_start(zrtp_t *z) {
 
 void zrtp_set_ssrc(zrtp_t *z, uint32_t ssrc) { z->ssrc = ssrc; }
 void zrtp_hello_hash(const zrtp_t *z, uint8_t out[32]) { sha256(z->hello.m, z->hello.n, out); }
+void zrtp_expect_peer_hello(zrtp_t *z, const uint8_t hash[32]) {
+    memcpy(z->expect_hello, hash, 32); z->have_expect = 1;
+    if (z->have_peer_hello && z->st != Z_FAILED) {             /* the Hello came first (early media): check it now */
+        uint8_t h[32]; sha256(z->peer_hello.m, z->peer_hello.n, h);
+        if (!eq(h, hash, 32)) fail(z, ZRTP_FAIL_ATTACK, 0x40, 1);
+    }
+}
 
 int zrtp_is_zrtp(const uint8_t *p, size_t n) { return n >= 16 && p[0] == 0x10 && p[1] == 0x00 && be32(p + 4) == 0x5a525450; }
 const char *zrtp_key_agreement(const zrtp_t *z) { return KEX[z->kex].tag; }
@@ -394,6 +402,10 @@ static int derive(zrtp_t *z, const uint8_t *dhresult, size_t dhlen, const uint8_
     z->have_keys = 1;
     OPENSSL_cleanse(ki, 32); OPENSSL_cleanse(kr, 32); OPENSSL_cleanse(sashash, 32);
     z->cache_mismatch = z->had_entry && z->ce.has_rs1 && !s1;
+    if (z->cache_mismatch && z->ce.verified) {               /* a mismatch voids an earlier verification: the peer may be someone else now */
+        z->ce.verified = 0;
+        if (z->cb.cache_store) z->cb.cache_store(z->cb.user, z->peer_zid, &z->ce);   /* keep the old secrets, drop the mark */
+    }
     OPENSSL_cleanse(z->s0, sizeof z->s0);
     return 1;
 }
@@ -444,7 +456,7 @@ static void store_cache(zrtp_t *z) {
 }
 
 static void update_cache(zrtp_t *z) {
-    if (z->cache_mismatch && !z->ce.verified) { z->cache_pending = 1; return; }      /* section 4.6.1.1: not before the user has compared the code */
+    if (z->cache_mismatch) { z->cache_pending = 1; return; }      /* section 4.6.1.1: never before the user has compared the code */
     store_cache(z);
 }
 
@@ -526,6 +538,9 @@ static void try_commit(zrtp_t *z) {
 
 static void on_hello(zrtp_t *z, const msg_t *m) {
     if (!hello_ok(z, m)) { return; }
+    if (!z->have_peer_hello && z->have_expect) {               /* section 8.1: a Hello that is not the one the SDP announced is discarded */
+        uint8_t h[32]; sha256(m->m, m->n, h); if (!eq(h, z->expect_hello, 32)) return;
+    }
     if (!z->have_peer_hello) {
         z->peer_hello = *m; z->have_peer_hello = 1; memcpy(z->peer_zid, m->m + 64, 12); memcpy(z->peer_h3, m->m + 32, 32);
         z->had_entry = z->cb.cache_load ? z->cb.cache_load(z->cb.user, z->peer_zid, &z->ce) : 0;

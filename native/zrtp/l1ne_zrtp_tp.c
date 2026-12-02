@@ -16,7 +16,8 @@
 
 /* ---------- the cache of retained secrets (one small text file) ---------- */
 
-typedef struct { uint8_t zid[ZRTP_ZID_LEN]; zrtp_cache_entry e; } peer_t;
+typedef struct { uint8_t zid[ZRTP_ZID_LEN]; zrtp_cache_entry e; long long stored; } peer_t;      /* stored: when (unix seconds), for the expiry */
+#include <time.h>
 static struct {
     pj_mutex_t *lock; char path[512]; uint8_t zid[ZRTP_ZID_LEN]; int have_zid;
     peer_t *peers; int n, cap;
@@ -36,14 +37,18 @@ static void cache_save(void) {
         char z[32], a[80], b[80]; hex_out(z, G.peers[i].zid, ZRTP_ZID_LEN);
         if (G.peers[i].e.has_rs1) hex_out(a, G.peers[i].e.rs1, 32); else strcpy(a, "-");
         if (G.peers[i].e.has_rs2) hex_out(b, G.peers[i].e.rs2, 32); else strcpy(b, "-");
-        fprintf(f, "peer %s %s %s %d %x\n", z, a, b, G.peers[i].e.verified, G.peers[i].e.expires);
+        fprintf(f, "peer %s %s %s %d %x %lld\n", z, a, b, G.peers[i].e.verified, G.peers[i].e.expires, G.peers[i].stored);
     }
     fclose(f); rename(tmp, G.path);
 }
 
 static int cache_load_cb(void *u, const uint8_t zid[ZRTP_ZID_LEN], zrtp_cache_entry *e) {
     (void)u; int found = 0; pj_mutex_lock(G.lock);
-    for (int i = 0; i < G.n; i++) if (!memcmp(G.peers[i].zid, zid, ZRTP_ZID_LEN)) { *e = G.peers[i].e; found = 1; break; }
+    for (int i = 0; i < G.n; i++) if (!memcmp(G.peers[i].zid, zid, ZRTP_ZID_LEN)) {
+        const peer_t *p = &G.peers[i];
+        if (p->e.expires != 0xffffffffu && (long long)time(NULL) > p->stored + (long long)p->e.expires) break;   /* the peer said to keep it only this long: as if never met */
+        *e = p->e; found = 1; break;
+    }
     pj_mutex_unlock(G.lock); return found;
 }
 
@@ -52,7 +57,7 @@ static void cache_store_cb(void *u, const uint8_t zid[ZRTP_ZID_LEN], const zrtp_
     for (i = 0; i < G.n; i++) if (!memcmp(G.peers[i].zid, zid, ZRTP_ZID_LEN)) break;
     if (!e->has_rs1 && !e->has_rs2) { if (i < G.n) { G.peers[i] = G.peers[--G.n]; cache_save(); } pj_mutex_unlock(G.lock); return; }
     if (i == G.n) { if (G.n == G.cap) { G.cap = G.cap ? G.cap * 2 : 16; G.peers = realloc(G.peers, (size_t)G.cap * sizeof *G.peers); } memcpy(G.peers[i].zid, zid, ZRTP_ZID_LEN); G.n++; }
-    G.peers[i].e = *e; cache_save(); pj_mutex_unlock(G.lock);
+    G.peers[i].e = *e; G.peers[i].stored = (long long)time(NULL); cache_save(); pj_mutex_unlock(G.lock);
 }
 
 int l1ne_zrtp_init(const char *cache_path, l1ne_zrtp_listener listener, void *user) {
@@ -65,15 +70,15 @@ int l1ne_zrtp_init(const char *cache_path, l1ne_zrtp_listener listener, void *us
     snprintf(G.path, sizeof G.path, "%s", cache_path ? cache_path : "");
     FILE *f = G.path[0] ? fopen(G.path, "r") : NULL; char line[400];
     while (f && fgets(line, sizeof line, f)) {
-        char t[8], a[100], b[100], c[100], d[100]; unsigned verified = 0, exp = 0xffffffffu;
+        char t[8], a[100], b[100], c[100], d[100]; unsigned verified = 0, exp = 0xffffffffu; long long stored = 0;
         if (sscanf(line, "zid %99s", a) == 1 && strlen(a) == 24) { if (hex_in(a, G.zid, ZRTP_ZID_LEN)) G.have_zid = 1; }
-        else if (sscanf(line, "%7s %99s %99s %99s %u %x", t, a, b, c, &verified, &exp) >= 4 && !strcmp(t, "peer") && strlen(a) == 24) {
+        else if (sscanf(line, "%7s %99s %99s %99s %u %x %lld", t, a, b, c, &verified, &exp, &stored) >= 4 && !strcmp(t, "peer") && strlen(a) == 24) {
             if (G.n == G.cap) { G.cap = G.cap ? G.cap * 2 : 16; G.peers = realloc(G.peers, (size_t)G.cap * sizeof *G.peers); }
             peer_t *p = &G.peers[G.n]; memset(p, 0, sizeof *p); (void)d;
             if (!hex_in(a, p->zid, ZRTP_ZID_LEN)) continue;
             if (strcmp(b, "-") && strlen(b) == 64) p->e.has_rs1 = hex_in(b, p->e.rs1, 32);
             if (strcmp(c, "-") && strlen(c) == 64) p->e.has_rs2 = hex_in(c, p->e.rs2, 32);
-            p->e.verified = (int)verified; p->e.expires = exp; G.n++;
+            p->e.verified = (int)verified; p->e.expires = exp; p->stored = stored ? stored : (long long)time(NULL); G.n++;      /* older files have no time: count from now */
         }
     }
     if (f) fclose(f);
@@ -271,6 +276,15 @@ static pj_status_t zt_encode_sdp(pjmedia_transport *tp, pj_pool_t *sdp_pool, pjm
 }
 
 static pj_status_t zt_media_start(pjmedia_transport *tp, pj_pool_t *pool, const pjmedia_sdp_session *l, const pjmedia_sdp_session *r, unsigned idx) {
+    struct zt *t = (struct zt *)tp;
+    if (r && idx < r->media_count) {                          /* the other side's a=zrtp-hash:1.10 <hex>, if any */
+        const pjmedia_sdp_attr *a = pjmedia_sdp_media_find_attr2(r->media[idx], "zrtp-hash", NULL);
+        if (a && a->value.slen >= 5 + 64 && !strncmp(a->value.ptr, "1.10 ", 5)) {
+            uint8_t h[32]; int ok = 1;
+            for (int i = 0; i < 32 && ok; i++) { unsigned v; char two[3] = { a->value.ptr[5 + 2 * i], a->value.ptr[6 + 2 * i], 0 }; ok = sscanf(two, "%2x", &v) == 1; h[i] = (uint8_t)v; }
+            if (ok) { pj_lock_acquire(t->lock); zrtp_expect_peer_hello(t->z, h); pj_lock_release(t->lock); }
+        }
+    }
     return pjmedia_transport_media_start(((struct zt *)tp)->slave, pool, l, r, idx);
 }
 static pj_status_t zt_media_stop(pjmedia_transport *tp) { return pjmedia_transport_media_stop(((struct zt *)tp)->slave); }

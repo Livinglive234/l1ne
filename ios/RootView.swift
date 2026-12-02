@@ -393,6 +393,8 @@ struct CallScreen: View {
         case .none:
             let a = c.accountID.flatMap { store.account($0) }
             if let z = engine.zrtp[c.id], z.state == 3 { return (z.clearedByUs ? "Not encrypted (you switched it off)" : "Not encrypted (the other side switched it off)", "lock.open.fill", Theme.danger) }
+            if let z = engine.zrtp[c.id], z.state == 2, z.failure == 3 { return ("Not encrypted: the key exchange was tampered with. Someone may be listening", "exclamationmark.shield.fill", Theme.danger) }   // ZRTP_FAIL_ATTACK
+            if let z = engine.zrtp[c.id], z.state == 2, z.failure == 2 { return ("Not encrypted: the key exchange was broken off (an error from the other side, or interference)", "lock.open.fill", Theme.danger) }
             return (a?.media == .zrtp ? "Not encrypted: the other side has no ZRTP" : "Not encrypted", "lock.open.fill", Theme.danger)
         case .unknown:
             let a = c.accountID.flatMap { store.account($0) }

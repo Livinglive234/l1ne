@@ -1,0 +1,21 @@
+L1ne is a SIP softphone for your own phone system. Sign in to a FreePBX, Asterisk, Kamailio, 3CX (in SIP mode) or hosted SIP account to make and receive calls, send texts and keep a call history.
+
+<b>Private by design</b>
+<ul>
+<li>No account of its own, no analytics, no ads, no crash reporting.</li>
+<li>It talks to the servers you add, nothing else. Your SIP password is sealed with the Android Keystore.</li>
+<li>It never reads the contacts on your phone. Its own address book is filled from files and servers you set up (CardDAV, LDAP, vCard).</li>
+<li>This edition contains no Google code. Calls can wake the phone through UnifiedPush when your phone system supports it.</li>
+</ul>
+
+<b>Calls</b>
+<ul>
+<li>Several accounts at once, each with its own server and transport (TLS, TCP or UDP).</li>
+<li>Media encryption: SRTP, DTLS-SRTP, or ZRTP end to end with a short code to compare.</li>
+<li>Hold, mute, speaker, Bluetooth, transfer, conference, call recording and voicemail.</li>
+</ul>
+
+<b>Easy setup</b>
+Type three details, scan a QR code, or open a setup link. Linphone-style configuration files work too.
+
+L1ne is free software. The source code for every release is at https://github.com/Livinglive234/l1ne

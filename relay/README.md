@@ -24,7 +24,7 @@ Three ways to reach a phone, each switched on by giving the relay what it needs:
 |---|---|---|
 | `apns` | iPhone (VoIP push) | `L1NE_APNS_KEY_FILE` (the `.p8` key from Apple), `L1NE_APNS_KEY_ID`, `L1NE_APNS_TEAM_ID`, `L1NE_APNS_BUNDLE_ID` (default `com.livenet.l1ne`) |
 | `fcm` | Android with Google services | `L1NE_FCM_SERVICE_ACCOUNT` (a Firebase service-account JSON file) |
-| `unifiedpush` | any Android, with or without Google | nothing: always on. Set `L1NE_ALLOW_PRIVATE_ENDPOINTS=1` only for a relay on your own network that pushes to your own ntfy |
+| `unifiedpush` | any Android, with or without Google | nothing: always on. Endpoints must be https and resolve only to public addresses; the relay resolves each name once (without blocking) and sends to that exact address. Set `L1NE_ALLOW_PRIVATE_ENDPOINTS=1` only for a relay on your own network that pushes to your own ntfy |
 
 Other settings: `L1NE_HOST` (default `0.0.0.0`), `L1NE_PORT` (`8080`), `L1NE_DB` (`relay.db`), `L1NE_BEHIND_PROXY=1` (the relay is only reachable through a reverse proxy that appends the client address to `X-Forwarded-For`: the registration limiter then tells clients apart; leave it off otherwise).
 

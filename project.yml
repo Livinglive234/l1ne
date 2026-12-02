@@ -36,7 +36,7 @@ targets:
       path: ios/Info.plist
       properties:
         L1neVersionLabel: $(L1NE_VERSION_LABEL)
-        ITSAppUsesNonExemptEncryption: false   # only standard TLS / SRTP / DTLS (PJSIP + OpenSSL) and the OS Keychain; no custom crypto. Revisit if that changes.
+        ITSAppUsesNonExemptEncryption: true    # ships its own OpenSSL, SRTP and ZRTP (standard algorithms, not only the OS's): answer the export questionnaire in App Store Connect (docs/STORE-RELEASE.md)
         NSUserActivityTypes: [INStartCallIntent, INStartAudioCallIntent]   # call back from the Phone app's Recents
         UIBackgroundModes: [voip, audio, fetch]   # voip: PushKit + CallKit; audio: a call survives locking the screen; fetch: directory sync
         L1neDefaultRelay: https://push.l1ne.livenet.host     # the push relay: only its holder of the APNs key can push to this app, so every build uses it (docs/PUSH.md)

@@ -24,7 +24,7 @@ final class SIPEngine: ObservableObject {
     enum CallSecurity { case srtp, dtls, zrtp, none, unknown }
 
     /// ZRTP of a call: state 0 negotiating, 1 secure, 2 failed; the code to read out loud; whether it differs from earlier calls with this person.
-    struct ZrtpState: Equatable { var state: Int; var code: String; var cacheMismatch: Bool; var knownBefore: Bool; var verified: Bool; var canGoClear = false; var clearState = 0; var clearedByUs = false }
+    struct ZrtpState: Equatable { var state: Int; var code: String; var cacheMismatch: Bool; var knownBefore: Bool; var verified: Bool; var canGoClear = false; var clearState = 0; var clearedByUs = false; var failure = 0 }
     @Published var zrtp: [Int32: ZrtpState] = [:]
     /// A one-off message to show over whatever screen is up (a call that ended, and why). Clears itself.
     @Published var notice: String?
@@ -162,7 +162,7 @@ final class SIPEngine: ObservableObject {
         l1ne_zrtp_init(cacheURL.path, { _, call, info in                       // the secrets kept from earlier calls: never backed up
             guard let i = info?.pointee else { return }
             let code = withUnsafePointer(to: i.sas) { $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: i.sas)) { String(cString: $0) } }
-            let z = ZrtpState(state: Int(i.state), code: code, cacheMismatch: i.cache_mismatch != 0, knownBefore: i.known_before != 0, verified: i.verified != 0, canGoClear: i.can_go_clear != 0, clearState: Int(i.clear_state), clearedByUs: i.cleared_by_us != 0)
+            let z = ZrtpState(state: Int(i.state), code: code, cacheMismatch: i.cache_mismatch != 0, knownBefore: i.known_before != 0, verified: i.verified != 0, canGoClear: i.can_go_clear != 0, clearState: Int(i.clear_state), clearedByUs: i.cleared_by_us != 0, failure: Int(i.failure))
             Task { @MainActor in SIPEngine.shared.zrtpChanged(call: Int32(call), z) }
         }, nil)
         var values = URLResourceValues(); values.isExcludedFromBackup = true; try? cacheURL.setResourceValues(values)
@@ -171,7 +171,7 @@ final class SIPEngine: ObservableObject {
         pjsua_config_default(&cfg)
         cfg.max_calls = 4
         cfg.cb.on_incoming_call = { acc, call, rdata in
-            let auto = l1ne_invite_auto_answer(rdata) != 0          // the INVITE asks to be answered by itself (an intercom or page)
+            let auto = l1ne_invite_auto_answer(rdata) != 0 && l1ne_invite_from_registrar(acc, rdata) != 0   // asks to be answered by itself, and came from this account's own server (caller ID can be faked)
             Task { @MainActor in SIPEngine.shared.incoming(call: call, autoAnswerAsked: auto) }
         }
         cfg.cb.on_call_state = { call, _ in
@@ -184,6 +184,7 @@ final class SIPEngine: ObservableObject {
             Task { @MainActor in SIPEngine.shared.mediaChanged(call: call) }
         }
         cfg.cb.on_buddy_state = l1ne_presence_on_buddy_state
+        cfg.cb.on_reg_state2 = l1ne_autoanswer_on_reg_state2
         cfg.cb.on_reg_state = { acc in
             Task { @MainActor in SIPEngine.shared.regChanged(acc: acc) }
         }
