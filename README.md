@@ -85,7 +85,7 @@ These are GPL-covered builds; see [LICENSING.md](LICENSING.md) for what that mea
 - The app never reads your phone's address book. Contacts that arrive through an import stay inside L1ne.
 - The iOS privacy manifest declares no tracking and no data collection.
 - Push is off for each new account. When it is on, the push relay stores only a random push id, the phone's push token (or UnifiedPush address), the platform,
-  a hash of the wake-up secret and two dates (no SIP login, server, extension, number, name or contact), and keeps no request logs. Details in [docs/PUSH.md](docs/PUSH.md).
+  a hash of the wake-up secret and two dates (no SIP login, server, extension, number, name or contact), and keeps no request logs. Details in [docs/PUSH.md](docs/PUSH.md); the privacy policy is at https://l1ne.livenet.host/privacy/.
 
 ## Incoming calls in the background
 

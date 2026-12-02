@@ -23,9 +23,10 @@ how, and lists the store steps that need a person (accounts, money, legal decisi
 - Release builds also make a Play App Bundle of the Google edition (`L1ne-<tag>-android-google-play.aab`, in the run's artifacts).
 - Listing text for F-Droid and IzzyOnDroid in `fastlane/metadata/android/en-US/` (screenshots still to add).
 
+- Privacy policy: https://l1ne.livenet.host/privacy/ (the URL for the store listings). When a fact about the app's or the relay's data changes, update that page too.
+
 ## Needs the maintainer
 
-- **Privacy policy page** (Play and Apple require a URL): being written on the website from the facts in [PUSH.md](PUSH.md) and the README.
 - **Google Play:** developer account (personal accounts need 12 testers for 14 days first), Play App Signing, foreground service and full-screen intent declarations, Data safety form, a SIP test account for reviewers.
 - **Apple:** the App Store and TestFlight are blocked by PJSIP's GPL until it is licensed commercially (Teluu) or replaced. Then the paid developer account, `scripts/enable-apple-push.sh`, an APNs key on the relay.
 - **F-Droid / IzzyOnDroid:** screenshots, a reproducible build, then the IzzyOnDroid request and the `fdroiddata` merge request for the main (no-Google) APK.
