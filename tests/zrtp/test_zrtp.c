@@ -123,6 +123,8 @@ int main(void) {
     { ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0; uint8_t hb[32];
       make(&a, &ca, 0xA1, 901); make(&b, &cb, 0xB2, 902); zrtp_hello_hash(b.z, hb); zrtp_expect_peer_hello(a.z, hb); both_start(&a, &b); run(&a, &b, 10000);
       CHECK(zrtp_is_secure(a.z) && zrtp_is_secure(b.z), "a Hello that matches the SDP's zrtp-hash is accepted");
+      memset(hb, 0x77, 32); zrtp_expect_peer_hello(a.z, hb); run(&a, &b, 500);
+      CHECK(zrtp_is_secure(a.z) && !zrtp_is_failed(a.z), "a re-INVITE with another zrtp-hash mid-call does not fail the call as an attack");
       zrtp_free(a.z); zrtp_free(b.z);
       ca = (store_t){0}; cb = (store_t){0}; clock_ms += 100000; sent_count = 0;
       make(&a, &ca, 0xA1, 903); make(&b, &cb, 0xB2, 904); memset(hb, 0x5a, 32); zrtp_expect_peer_hello(a.z, hb); both_start(&a, &b); run(&a, &b, 3000);

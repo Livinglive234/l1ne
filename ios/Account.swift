@@ -282,12 +282,15 @@ enum Keychain {
     private static let service = "com.livenet.l1ne.account"
 
     static func set(_ value: String, for key: String) {
-        delete(key)
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                kSecAttrService as String: service, kSecAttrAccount as String: key,
-                                kSecValueData as String: Data(value.utf8),
-                                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]  // readable when a push wakes the app
-        SecItemAdd(q as CFDictionary, nil)
+        // readable when a push wakes the app (after first unlock), and ThisDeviceOnly: never copied to another phone through a backup
+        let attrs: [String: Any] = [kSecValueData as String: Data(value.utf8),
+                                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let match: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service, kSecAttrAccount as String: key]
+        // update in place when it exists, so a failure never leaves the account without its password (the old way deleted first, then added)
+        if SecItemUpdate(match as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
+            SecItemAdd(match.merging(attrs) { $1 } as CFDictionary, nil)
+        }
     }
 
     static func get(_ key: String) -> String? {

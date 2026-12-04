@@ -14,8 +14,10 @@ int l1ne_invite_auto_answer(const pjsip_rx_data *rdata);
 /* Caller ID can be faked by anyone who can reach the phone, so an auto-answer request is only honoured when the INVITE came from the
  * address that answered this account's last successful registration (its registrar or outbound proxy). Set as pjsua's on_reg_state2. */
 void l1ne_autoanswer_on_reg_state2(pjsua_acc_id acc, pjsua_reg_info *info);
-/* 1 when the INVITE came from that address. */
+/* 1 when the INVITE came from that address over a connection (TCP or TLS) of the same kind as the registration. Never over UDP (spoofable). */
 int l1ne_invite_from_registrar(pjsua_acc_id acc, const pjsip_rx_data *rdata);
+/* Installs the filter that answers 403 to requests outside a call that do not come from a registered account's server. After pjsua_init. */
+int l1ne_inbound_filter_register(void);
 
 #ifdef __cplusplus
 }

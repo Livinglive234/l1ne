@@ -63,7 +63,8 @@ class Failed(Exception): """The provider could not be reached or refused for ano
 
 def endpoint_shape_ok(url, allow_private):
     """A UnifiedPush endpoint is an address the phone chose: https only (plain http only when private endpoints are allowed, for tests)."""
-    u = urlparse(url)
+    try: u = urlparse(url); u.port                              # .port raises ValueError for a port out of range (e.g. :99999)
+    except ValueError: return False
     if u.scheme not in ("https", "http") or not u.hostname: return False
     return allow_private or u.scheme == "https"
 

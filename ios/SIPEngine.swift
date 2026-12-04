@@ -222,6 +222,7 @@ final class SIPEngine: ObservableObject {
         media.snd_auto_close_time = 5
 
         guard pjsua_init(&cfg, &log, &media) == 0 else { return }
+        _ = l1ne_inbound_filter_register()          // requests outside a call only from a registered account's server
         l1ne_opus_setup()                                  // Opus: wideband and mono, like the audio path
         l1ne_presence_set_listener { uri, state in
             guard let uri else { return }

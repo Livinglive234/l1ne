@@ -38,7 +38,9 @@ object CardDav {
     }
 
     internal fun texts(data: ByteArray, name: String): List<String> {
-        val f = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true; setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        val f = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true
+            // Android's own parser refuses this feature (it never processes DTDs anyway, so no XXE); the JVM's honours it. Without runCatching every sync failed on a phone.
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) } }
         val doc = f.newDocumentBuilder().parse(data.inputStream()); val out = ArrayList<String>(); val all = doc.getElementsByTagName("*")
         for (i in 0 until all.length) (all.item(i) as Element).let { if ((it.localName ?: it.tagName.substringAfter(':')).lowercase() == name) out.add(it.textContent.trim()) }
         return out

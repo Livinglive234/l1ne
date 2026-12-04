@@ -284,18 +284,17 @@ void zrtp_free(zrtp_t *z) {
 }
 
 void zrtp_start(zrtp_t *z) {
-    if (z->started) return; z->started = 1;
+    if (z->started) return;
+    z->started = 1;
     retry_start(z, &z->hello, 50, 200, 62);                  /* 50, 100, then 200 ms: about 12 seconds in all */
 }
 
 void zrtp_set_ssrc(zrtp_t *z, uint32_t ssrc) { z->ssrc = ssrc; }
 void zrtp_hello_hash(const zrtp_t *z, uint8_t out[32]) { sha256(z->hello.m, z->hello.n, out); }
 void zrtp_expect_peer_hello(zrtp_t *z, const uint8_t hash[32]) {
+    /* only checked before a Hello is taken, and only from the first SDP: a re-INVITE (transfer, direct media) may name another endpoint mid-call */
+    if (z->have_expect || z->have_peer_hello) return;
     memcpy(z->expect_hello, hash, 32); z->have_expect = 1;
-    if (z->have_peer_hello && z->st != Z_FAILED) {             /* the Hello came first (early media): check it now */
-        uint8_t h[32]; sha256(z->peer_hello.m, z->peer_hello.n, h);
-        if (!eq(h, hash, 32)) fail(z, ZRTP_FAIL_ATTACK, 0x40, 1);
-    }
 }
 
 int zrtp_is_zrtp(const uint8_t *p, size_t n) { return n >= 16 && p[0] == 0x10 && p[1] == 0x00 && be32(p + 4) == 0x5a525450; }

@@ -108,7 +108,7 @@ async def main():
         CHECK(st == 202 and g["path"] == "/up/abc123" and json.loads(g["body"]) == {"call_id": j["call_id"], "event": "call"} and h["urgency"] == "high", "a deGoogled phone is woken by a POST to its UnifiedPush endpoint, urgency high, call id and kind only")
         strict = R.make_app(R.Store(":memory:"), senders, allow_private=False)
         r2 = web.AppRunner(strict, access_log=None); await r2.setup(); s2 = web.TCPSite(r2, "127.0.0.1", 0); await s2.start(); b2 = f"http://127.0.0.1:{s2._server.sockets[0].getsockname()[1]}"
-        for url in ("https://127.0.0.1/x", "https://localhost/x", "https://10.0.0.5/x", "https://169.254.169.254/latest", "http://example.com/x", "ftp://example.com/x", "https://[::1]/x", "https://100.64.0.1/x", "https://0.0.0.0/x", "https://[fc00::1]/x", "https://192.0.2.1/x"):
+        for url in ("https://127.0.0.1/x", "https://localhost/x", "https://10.0.0.5/x", "https://169.254.169.254/latest", "http://example.com/x", "ftp://example.com/x", "https://[::1]/x", "https://100.64.0.1/x", "https://0.0.0.0/x", "https://[fc00::1]/x", "https://192.0.2.1/x", "https://example.com:99999/x"):
             async with s.post(b2 + "/v1/devices", json={"platform": "unifiedpush", "token": url}) as r: CHECK(r.status == 400, f"a relay on the open internet refuses the endpoint {url}")
         await r2.cleanup()
 

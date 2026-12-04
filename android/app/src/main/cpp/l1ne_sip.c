@@ -130,6 +130,7 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nInit(JNIEnv *env, jclas
     pjsua_logging_config lc; pjsua_logging_config_default(&lc); lc.console_level = 0; lc.level = 5; lc.cb = log_cb;
     pjsua_media_config mc; pjsua_media_config_default(&mc); mc.snd_auto_close_time = 5;
     if ((st = pjsua_init(&cfg, &lc, &mc)) != PJ_SUCCESS) return st;
+    l1ne_inbound_filter_register();                          /* requests outside a call only from a registered account's server */
     l1ne_presence_set_listener(presence_listener);
     l1ne_opus_setup();                                       /* Opus: wideband and mono, like the audio path */
     pj_log_set_level(5); pj_log_set_log_func((void (*)(int, const char *, int))log_cb);

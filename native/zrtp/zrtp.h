@@ -108,7 +108,7 @@ int zrtp_is_secure(const zrtp_t *z);
 int zrtp_is_failed(const zrtp_t *z);
 const char *zrtp_sas(const zrtp_t *z);          /* once known: 4 characters (B32) or "word:word" (B256), else "" */
 int zrtp_is_initiator(const zrtp_t *z);         /* 1 when we sent the Commit that was used (once the key agreement has started) */
-/* The other side's a=zrtp-hash (SHA-256 of the Hello it will send): a Hello that does not match is ignored; one already taken fails as an attack. */
+/* The other side's a=zrtp-hash (SHA-256 of the Hello it will send): a Hello that does not match is ignored. Only the first call counts, and only before a Hello was taken. */
 void zrtp_expect_peer_hello(zrtp_t *z, const uint8_t hash[32]);
 const char *zrtp_hash(const zrtp_t *z);         /* "S256", "S384" or "S512", once chosen */
 const char *zrtp_sas_type(const zrtp_t *z);     /* "B32 " or "B256", once chosen */

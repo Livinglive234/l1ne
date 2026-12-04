@@ -45,9 +45,11 @@ object Alerts {
     fun message(ctx: Context, accountID: String, peer: String, name: String, text: String) {
         val n = NotificationCompat.Builder(ctx, MESSAGES).setSmallIcon(R.drawable.ic_stat_l1ne).setContentTitle(name).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion(ctx, MESSAGES, "New message"))    // the lock screen shows no sender and no text
             .setContentIntent(open(ctx, Nav.Thread(accountID, peer), (accountID + peer).hashCode())).build()
         show(ctx, (accountID + peer).hashCode(), n)
     }
+    private fun publicVersion(ctx: Context, channel: String, title: String) = NotificationCompat.Builder(ctx, channel).setSmallIcon(R.drawable.ic_stat_l1ne).setContentTitle(title).build()
     fun cancelMessages(ctx: Context, accountID: String, peer: String) { NotificationManagerCompat.from(ctx).cancel((accountID + peer).hashCode()) }
 
     /** New voicemail: how many are waiting. 0 takes the notice away. */
@@ -61,7 +63,8 @@ object Alerts {
     /** A missed call, with the caller's name or number when L1ne saw the call, or just "Missed call" when only the PBX's push said so (a push carries no caller). */
     fun missed(ctx: Context, who: String?) {
         val n = NotificationCompat.Builder(ctx, MISSED).setSmallIcon(R.drawable.ic_stat_l1ne).setContentTitle("Missed call").apply { if (who != null) setContentText(who) }
-            .setCategory(Notification.CATEGORY_MISSED_CALL).setAutoCancel(true).setContentIntent(open(ctx, Nav.Recents, ID_MISSED)).build()
+            .setCategory(Notification.CATEGORY_MISSED_CALL).setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion(ctx, MISSED, "Missed call")).setContentIntent(open(ctx, Nav.Recents, ID_MISSED)).build()
         show(ctx, if (who != null) (ID_MISSED + who.hashCode()) else ID_MISSED, n)
     }
     fun cancelMissed(ctx: Context) { NotificationManagerCompat.from(ctx).cancel(ID_MISSED) }

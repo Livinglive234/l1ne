@@ -276,6 +276,7 @@ final class LDAPClient: @unchecked Sendable {
                 }
             }
             buffer += Array(chunk)
+            if buffer.count > 8 << 20 { throw LDAPError.protocolError("the server sent more than 8 MB in one message") }   // a hostile server cannot fill memory
         }
     }
 }
