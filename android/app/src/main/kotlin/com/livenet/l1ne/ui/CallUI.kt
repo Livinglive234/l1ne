@@ -79,16 +79,16 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
             if (live) SignalBars(quality[call.id] ?: 0, numbers[call.id])
         }
         Spacer(Modifier.height(20.dp))
-        Text(name, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = CallText, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(name, fontSize = capped(34f, 1.2f), fontWeight = FontWeight.SemiBold, color = CallText, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         if (confNames.isNotEmpty()) Text("$confNames  ›", fontSize = 15.sp, color = CallMuted, maxLines = 3, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.clickable { list = true })          // the people in it; "Private" is in that list
-        Text(status, color = CallMuted, fontSize = 20.sp, modifier = Modifier.padding(top = 6.dp))
+        Text(status, color = CallMuted, fontSize = capped(20f, 1.5f), modifier = Modifier.padding(top = 6.dp))
         if (live) when (enc[call.id]) {
             SipEngine.Security.SRTP -> Label(Icons.Filled.Lock, "Encrypted by SRTP (point to point)", CallBrand)
             SipEngine.Security.DTLS -> Label(Icons.Filled.Lock, "Encrypted by DTLS-SRTP (point to point)", CallBrand)
             SipEngine.Security.ZRTP -> {
                 Label(Icons.Filled.Lock, "Encrypted by ZRTP (end to end)", CallBrand)
                 zrtpState[call.id]?.let { z ->
-                    Text("Code: ${z.code}" + if (z.verified) "  ·  verified" else "", color = CallText, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text("Code: ${z.code}" + if (z.verified) "  ·  verified" else "", color = CallText, fontSize = capped(15f, 1.5f), modifier = Modifier.padding(top = 4.dp))
                     if (z.cacheMismatch) Text("This is not the same secret as in earlier calls with this person. Read the code to each other; if it differs, hang up.", color = CallDanger, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 16.dp, end = 16.dp))
                     if (!z.verified) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                         TextButton({ engine.zrtpVerified(call.id, true) }) { Text("Code matches") }
@@ -183,6 +183,14 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
     if (list) CallsListDialog(engine) { list = false }
 }
 
+/** Text on the call screen grows with the system font size, but only up to [max] times: the screen cannot scroll, and at Android's largest
+ *  setting (2.0) the button labels broke mid-word and the end-call button was pushed off the bottom. Lists and settings keep full scaling. */
+@Composable
+internal fun capped(size: Float, max: Float = 1.3f): androidx.compose.ui.unit.TextUnit {
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    return (size * minOf(scale, max) / scale).sp
+}
+
 private class Btn(val icon: ImageVector, val label: String, val on: Boolean, val enabled: Boolean, val onClick: () -> Unit)
 
 @Composable
@@ -190,7 +198,7 @@ private fun RoundBtn(b: Btn) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(88.dp * cs())) {
         Box(Modifier.size(78.dp * cs()).clip(CircleShape).background(if (b.on) CallBrand else CallSurface).then(if (b.on) Modifier else Modifier.border(1.dp, CallBorder, CircleShape)).clickable(enabled = b.enabled, onClick = b.onClick), contentAlignment = Alignment.Center) {
             Icon(b.icon, b.label, tint = if (b.on) Color(0xFF04120A) else CallText.copy(alpha = if (b.enabled) 1f else 0.4f), modifier = Modifier.size(28.dp)) }
-        Text(b.label, color = CallText.copy(alpha = if (b.enabled) 1f else 0.4f), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        Text(b.label, color = CallText.copy(alpha = if (b.enabled) 1f else 0.4f), fontSize = capped(13f), maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -198,12 +206,12 @@ private fun RoundBtn(b: Btn) {
 private fun Big(color: Color, icon: ImageVector, label: String?, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(78.dp * cs()).clip(CircleShape).background(color).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Icon(icon, label ?: "End", tint = if (color == CallBrand) Color(0xFF04120A) else Color.White, modifier = Modifier.size(32.dp)) }
-        if (label != null) Text(label, color = CallText, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        if (label != null) Text(label, color = CallText, fontSize = capped(13f), maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
 @Composable
-private fun Label(icon: ImageVector, text: String, tint: Color) = Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(icon, null, Modifier.size(14.dp), tint = tint); Spacer(Modifier.width(4.dp)); Text(text, color = tint, fontSize = 13.sp) }
+private fun Label(icon: ImageVector, text: String, tint: Color) = Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(icon, null, Modifier.size(14.dp), tint = tint); Spacer(Modifier.width(4.dp)); Text(text, color = tint, fontSize = capped(13f, 1.5f)) }
 
 @Composable
 private fun MoreRow(icon: ImageVector, title: String, enabled: Boolean, onClick: () -> Unit) {
@@ -239,11 +247,11 @@ private fun DtmfScreen(call: CallInfo, engine: SipEngine, onBack: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = CallBg) {
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp)) { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = CallText) } }
-                Text(typed.ifEmpty { " " }, color = CallText, fontSize = 34.sp, fontWeight = FontWeight.Light, maxLines = 1, modifier = Modifier.padding(top = 24.dp * cs()).height(48.dp))
+                Text(typed.ifEmpty { " " }, color = CallText, fontSize = capped(34f, 1.2f), fontWeight = FontWeight.Light, maxLines = 1, modifier = Modifier.padding(top = 24.dp * cs()).height(48.dp))
                 Spacer(Modifier.weight(1f))
                 listOf("123", "456", "789", "*0#").forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(bottom = 16.dp * cs())) {
-                        row.forEach { k -> Box(Modifier.size(78.dp * cs()).clip(CircleShape).background(CallSurface).border(1.dp, CallBorder, CircleShape).clickable { typed += k; engine.dtmf(call.id, k.toString()) }, contentAlignment = Alignment.Center) { Text(k.toString(), fontSize = 30.sp, fontWeight = FontWeight.Light, color = CallText) } }
+                        row.forEach { k -> Box(Modifier.size(78.dp * cs()).clip(CircleShape).background(CallSurface).border(1.dp, CallBorder, CircleShape).clickable { typed += k; engine.dtmf(call.id, k.toString()) }, contentAlignment = Alignment.Center) { Text(k.toString(), fontSize = capped(30f), fontWeight = FontWeight.Light, color = CallText) } }
                     }
                 }
                 Spacer(Modifier.weight(1f)); Box(Modifier.padding(bottom = 34.dp * cs())) { Big(CallDanger, Icons.Filled.CallEnd, null) { engine.hangup(call.id) } }

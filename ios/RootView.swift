@@ -173,23 +173,24 @@ struct RecentsView: View {
                     HStack(spacing: 14) {
                         Button { detail = PersonTarget(name: n, address: r.peer, accountID: r.accountID) } label: {
                             HStack(spacing: 14) {
-                                avatar(r, name: n).overlay(alignment: .bottomTrailing) { PresenceDotFor(address: r.peer) }
+                                avatar(r, name: n).overlay(alignment: .bottomTrailing) { PresenceDotFor(address: r.peer) }.axHidden()
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 5) {
+                                        PresenceDotFor(address: r.peer).axOnly()
                                         Text(g.count > 1 ? "\(n) (\(g.count))" : n).font(.body.weight(.medium))
-                                            .foregroundStyle(r.direction == .missed ? Theme.danger : Theme.text).lineLimit(1)
+                                            .foregroundStyle(r.direction == .missed ? Theme.danger : Theme.text).axLineLimit(1)
                                         if let s = r.security, !s.isEmpty {         // encrypted; a seal when the code was compared with this person
                                             Image(systemName: s.hasSuffix("verified") ? "checkmark.seal.fill" : "lock.fill").font(.caption).foregroundStyle(Theme.brand)
                                                 .accessibilityLabel(s.hasSuffix("verified") ? "Encrypted, code verified" : "Encrypted")
                                         }
                                     }
-                                    if let num = numberUnder(r, title: n) { Text(num).font(.subheadline).foregroundStyle(Theme.muted).lineLimit(1) }
+                                    if let num = numberUnder(r, title: n) { Text(num).font(.subheadline).foregroundStyle(Theme.muted).axLineLimit(1) }
                                     HStack(spacing: 4) {
                                         Image(systemName: r.direction == .outgoing ? "arrow.up.right" : "arrow.down.left").font(.caption2.weight(.semibold))
-                                        Text(whenText(r.date)).lineLimit(1)
+                                        Text(whenText(r.date)).axLineLimit(1)
                                     }
                                     .font(.subheadline).foregroundStyle(Theme.muted)
-                                    if let d = details(r) { Text(d).font(.caption).foregroundStyle(r.direction == .missed ? Theme.danger.opacity(0.85) : Theme.muted).lineLimit(1) }
+                                    if let d = details(r) { Text(d).font(.caption).foregroundStyle(r.direction == .missed ? Theme.danger.opacity(0.85) : Theme.muted).axLineLimit(1) }
                                 }
                                 Spacer(minLength: 8)
                             }
@@ -300,7 +301,7 @@ struct CallScreen: View {
     private func screen(_ c: SIPEngine.CallInfo) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Button { router.callMinimized = true } label: { Image(systemName: "chevron.down").font(.title3.weight(.semibold)).frame(width: 36, height: 36) }
+                Button { router.callMinimized = true } label: { Image(systemName: "chevron.down").font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 36, height: 36) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Minimise call")
                 Spacer()
@@ -323,7 +324,7 @@ struct CallScreen: View {
                 } else {
                     Text(c.incoming ? "Incoming call" : c.state).font(.title3).foregroundStyle(Theme.muted)
                 }
-                if let line = securityLine(c) { Label(line.text, systemImage: line.icon).font(.footnote).foregroundStyle(line.color) }
+                if let line = securityLine(c) { Label(line.text, systemImage: line.icon).font(.footnote).foregroundStyle(line.color).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 if let mic = engine.autoAnswered[c.id] {
                     Label(mic ? "Answered automatically · your microphone is ON" : "Answered automatically · your microphone is off", systemImage: "ear")
                         .font(.footnote).foregroundStyle(mic ? Theme.danger : Theme.brand)
@@ -440,7 +441,7 @@ struct CallScreen: View {
             VStack(spacing: 8) {
                 Image(systemName: "ellipsis").font(.title2).frame(width: 78, height: 78)
                     .background(CallColors.surface(gray), in: Circle()).overlay(Circle().stroke(CallColors.border(gray))).foregroundStyle(Theme.text)
-                Text("more").font(.footnote).foregroundStyle(Theme.text)
+                Text("more").font(.footnote).foregroundStyle(Theme.text).dynamicTypeSize(...DynamicTypeSize.accessibility1).lineLimit(1).minimumScaleFactor(0.6)
             }
         }
         .buttonStyle(.plain)
@@ -509,8 +510,10 @@ struct CallScreen: View {
                     .overlay(Circle().stroke(CallColors.border(gray), lineWidth: on ? 0 : 1))
                     .foregroundStyle(on ? Theme.onBrand : Theme.text)
                 Text(label).font(.footnote).foregroundStyle(Theme.text)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1).lineLimit(1).minimumScaleFactor(0.6)   // three buttons a row: past this size words broke in half ("spea/ker")
             }
         }
+        .accessibilityShowsLargeContentViewer()                      // long-press shows the label large, as the system's own bars do
         .buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.4)
     }
 
@@ -531,7 +534,7 @@ struct CallScreen: View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 30)).frame(width: 78, height: 78).background(fill, in: Circle()).foregroundStyle(fg)
-                if let label { Text(label).font(.footnote).foregroundStyle(Theme.text) }
+                if let label { Text(label).font(.footnote).foregroundStyle(Theme.text).dynamicTypeSize(...DynamicTypeSize.accessibility1).lineLimit(1).minimumScaleFactor(0.6) }
             }
         }.buttonStyle(.plain)
     }

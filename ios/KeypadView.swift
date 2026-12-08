@@ -269,11 +269,11 @@ struct KeypadView: View {
     @ViewBuilder private var voicemailButton: some View {
         if settings.showKeypadVoicemail, let a = account, !a.voicemailURI.isEmpty {
             Button { engine.callVoicemail(a.id) } label: {
-                Image(systemName: "recordingtape").font(.title2)
+                Image(systemName: "recordingtape").font(.system(size: 26))      // fixed like the keys and the call button: .title2 grew with the text size and filled the key
                     .frame(width: size, height: size).foregroundStyle(Theme.brand)
                     .overlay(alignment: .topTrailing) {
                         if let n = engine.voicemail[a.id], n > 0 {
-                            Text("\(n)").font(.caption2.bold()).foregroundStyle(.white)
+                            Text("\(n)").font(.caption2.bold()).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(.white)
                                 .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.danger, in: Capsule())
                                 .offset(x: -8, y: 8)
                         }

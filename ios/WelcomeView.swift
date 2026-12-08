@@ -114,7 +114,7 @@ struct WelcomeView: View {
             .dismissKeyboardOnScroll()
             .scrollBounceOnlyWhenNeeded()
         }
-        .background { waves.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).ignoresSafeArea() }       // fixed to the bottom edge, behind the content
+        .background { waves.axHidden().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).ignoresSafeArea() }   // the waves sat over the form at the largest text sizes       // fixed to the bottom edge, behind the content
         .background(Theme.bg.ignoresSafeArea())
         .overlay(alignment: .topLeading) {
             if onClose != nil {

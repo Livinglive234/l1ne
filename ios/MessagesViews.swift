@@ -28,12 +28,12 @@ struct ConversationsView: View {
         HStack(spacing: 12) {
             Circle().fill(c.unread > 0 ? Theme.brand : .clear).frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(contacts.displayName(forPeer: c.peer)).font(.headline).foregroundStyle(Theme.text)
-                    Spacer()
-                    if let d = c.last?.date { Text(d, format: .dateTime.hour().minute()).font(.caption).foregroundStyle(Theme.muted) }
+                AXStack {
+                    Text(contacts.displayName(forPeer: c.peer)).font(.headline).foregroundStyle(Theme.text).axLineLimit(1).fixedSize(horizontal: false, vertical: true)
+                    Spacer().axHidden()
+                    if let d = c.last?.date { Text(d, format: .dateTime.hour().minute()).font(.caption).foregroundStyle(Theme.muted).fixedSize() }
                 }
-                Text(c.last?.text ?? "").lineLimit(2).font(.subheadline).foregroundStyle(Theme.muted)
+                Text(c.last?.text ?? "").axLineLimit(2).font(.subheadline).foregroundStyle(Theme.muted)
                 if store.accounts.count > 1, let a = store.account(c.accountID) {
                     Text("via \(a.titleWithUser)").font(.caption).foregroundStyle(Theme.muted.opacity(0.8))
                 }

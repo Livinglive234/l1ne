@@ -141,7 +141,7 @@ private fun MainTabs() {
                 tabs.forEach {
                     NavigationBarItem(selected = tab == it, onClick = { tab = it },
                         icon = { BadgedBox({ val n = if (it == Tab.Chats) unread else if (it == Tab.Voicemail) newVoicemail else 0; if (n > 0) Badge(containerColor = L1neColors.Brand) { Text("$n") } }) { Icon(it.icon, it.label) } },
-                        label = { Text(it.label, maxLines = 1, fontSize = 11.sp) })
+                        label = { Text(it.label, maxLines = 1, softWrap = false, fontSize = capped(11f, 1.15f)) })   // four tabs on a 360 dp phone: at the largest font the labels were cut ("Contac")
                 }
             }
         },

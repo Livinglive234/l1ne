@@ -234,3 +234,41 @@ private struct CloseItem: ToolbarContent {
         }
     }
 }
+
+// MARK: - Large text (Dynamic Type accessibility sizes)
+
+/// At the accessibility text sizes a one-line label in a list row would show only a few letters ("Alice A…"), so it may wrap instead.
+private struct AXLineLimit: ViewModifier {
+    @Environment(\.sizeCategory) private var size
+    let normal: Int
+    func body(content: Content) -> some View { content.lineLimit(size.isAccessibilityCategory ? max(normal, 4) : normal) }
+}
+
+/// Hidden at the accessibility text sizes: decoration in a list row (an avatar) that takes width the text needs.
+private struct AXHidden: ViewModifier {
+    @Environment(\.sizeCategory) private var size
+    func body(content: Content) -> some View { if size.isAccessibilityCategory { EmptyView() } else { content } }
+}
+
+/// Shown only at the accessibility text sizes (for example a presence dot next to the name, when the avatar that carries it is hidden).
+private struct AXOnly: ViewModifier {
+    @Environment(\.sizeCategory) private var size
+    func body(content: Content) -> some View { if size.isAccessibilityCategory { content } else { EmptyView() } }
+}
+
+extension View {
+    func axLineLimit(_ normal: Int) -> some View { modifier(AXLineLimit(normal: normal)) }
+    func axHidden() -> some View { modifier(AXHidden()) }
+    func axOnly() -> some View { modifier(AXOnly()) }
+}
+
+/// Side by side normally; one under the other at the accessibility text sizes (a name and a time, a title and a value).
+struct AXStack<Content: View>: View {
+    @Environment(\.sizeCategory) private var size
+    var spacing: CGFloat? = nil
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        if size.isAccessibilityCategory { VStack(alignment: .leading, spacing: spacing ?? 2) { content() } }
+        else { HStack(spacing: spacing) { content() } }
+    }
+}
