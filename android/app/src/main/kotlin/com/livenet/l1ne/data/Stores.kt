@@ -35,7 +35,9 @@ private class JsonFile(context: Context, name: String) {
     private fun drain() {
         while (true) {
             val text = synchronized(lock) { latest.also { latest = null; if (it == null) scheduled = false } } ?: return
-            val tmp = File(f.path + ".tmp"); tmp.writeText(text); tmp.renameTo(f)
+            // a full disk or a vanished folder must not take the app down with it (the old file stays; the next change writes again)
+            runCatching { val tmp = File(f.path + ".tmp"); tmp.writeText(text); tmp.renameTo(f) }
+                .onFailure { android.util.Log.e("L1ne", "could not save ${f.name}: ${it.javaClass.simpleName}") }
         }
     }
 }

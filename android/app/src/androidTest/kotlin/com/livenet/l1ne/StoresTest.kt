@@ -42,8 +42,8 @@ class StoresTest {
     @Test fun selectedAccountFallsBackToTheFirst() {
         val s = AccountStore(ctx); val a = Account(domain = "a", username = "1"); val b = Account(domain = "b", username = "2")
         s.save(a, "x"); s.save(b, "y")
-        assertEquals(a.id, s.selected?.id); s.select(b.id); assertEquals(b.id, AccountStore(ctx).selected?.id)
-        s.remove(b.id); assertEquals(a.id, s.selected?.id)
+        assertEquals(b.id, s.selected?.id); s.select(a.id); assertEquals(a.id, AccountStore(ctx).selected?.id)      // the newest account dials, until another is picked
+        s.remove(a.id); assertEquals(b.id, s.selected?.id)
     }
 
     // MARK: call log

@@ -1,5 +1,8 @@
 package com.livenet.l1ne
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,7 +66,10 @@ class ScreenTest {
         width.intValue = widthDp
         compose.setContent {
             val cfg = Configuration(LocalConfiguration.current).apply { screenWidthDp = width.intValue }
-            CompositionLocalProvider(LocalConfiguration provides cfg, LocalApp provides app) { L1neTheme(Appearance.LIGHT) { L1neApp() } }
+            // a screen narrower than the faked width draws smaller, so both panes really are on it
+            val d = LocalDensity.current; val px = LocalContext.current.resources.displayMetrics.widthPixels
+            val fit = Density(minOf(d.density, px.toFloat() / width.intValue), d.fontScale)
+            CompositionLocalProvider(LocalDensity provides fit, LocalConfiguration provides cfg, LocalApp provides app) { L1neTheme(Appearance.LIGHT) { L1neApp() } }
         }
     }
     private fun tab(name: String) { compose.onAllNodesWithText(name).onLast().performClick(); compose.waitForIdle() }      // the bottom bar's label comes last (the top bar repeats the name)
