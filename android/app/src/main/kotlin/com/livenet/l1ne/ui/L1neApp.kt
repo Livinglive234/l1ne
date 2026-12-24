@@ -140,7 +140,7 @@ private fun MainTabs() {
             NavigationBar {
                 tabs.forEach {
                     NavigationBarItem(selected = tab == it, onClick = { tab = it },
-                        icon = { BadgedBox({ val n = if (it == Tab.Chats) unread else if (it == Tab.Voicemail) newVoicemail else 0; if (n > 0) Badge(containerColor = L1neColors.Brand) { Text("$n") } }) { Icon(it.icon, it.label) } },
+                        icon = { BadgedBox({ val n = if (it == Tab.Chats) unread else if (it == Tab.Voicemail) newVoicemail else 0; if (n > 0) Badge(containerColor = L1neColors.Brand) { Text("$n", fontSize = capped(11f, 1.15f)) } }) { Icon(it.icon, it.label) } },
                         label = { Text(it.label, maxLines = 1, softWrap = false, fontSize = capped(11f, 1.15f)) })   // four tabs on a 360 dp phone: at the largest font the labels were cut ("Contac")
                 }
             }
@@ -226,7 +226,7 @@ private data class PageState(val dest: Dest?, val depth: Int)
 @Composable
 fun ProfileAvatar(size: Dp, initials: String) {
     Box(Modifier.size(size).clip(CircleShape).background(L1neColors.Brand.copy(alpha = 0.18f)).border(1.dp, L1neColors.Brand.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
-        if (initials.isNotEmpty()) Text(initials, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold, color = L1neColors.Brand)
+        if (initials.isNotEmpty()) Text(initials, fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.4f).toSp() }, fontWeight = FontWeight.SemiBold, color = L1neColors.Brand)
         else Icon(Icons.Filled.Person, "Accounts and settings", Modifier.size(size * 0.55f), tint = L1neColors.Brand)
     }
 }

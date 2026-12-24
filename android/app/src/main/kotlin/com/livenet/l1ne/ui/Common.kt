@@ -44,7 +44,7 @@ sealed interface Dest {
 fun Avatar(size: Dp, initials: String = "", bg: androidx.compose.ui.graphics.Color = L1neColors.Surface) {
     Box(Modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
         if (initials.isEmpty()) Icon(Icons.Filled.Person, null, Modifier.size(size * 0.5f), tint = L1neColors.Muted)
-        else Text(initials, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.SemiBold, color = L1neColors.Brand)
+        else Text(initials, fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.36f).toSp() }, fontWeight = FontWeight.SemiBold, color = L1neColors.Brand)
     }
 }
 

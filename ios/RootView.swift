@@ -293,7 +293,8 @@ struct CallScreen: View {
     @State private var askGoClear: Int32?
 
     var body: some View {
-        if let c = engine.currentCall { screen(c) } else { CallColors.bg(gray).ignoresSafeArea() }
+        // this screen cannot scroll: at the accessibility sizes the encryption code and its buttons pushed the end button off and cut their own titles
+        if let c = engine.currentCall { screen(c).dynamicTypeSize(...DynamicTypeSize.xxxLarge) } else { CallColors.bg(gray).ignoresSafeArea() }
     }
 
     // Laid out like the iOS call screen: name and time at the top, six round buttons, one big end button.
@@ -382,7 +383,7 @@ struct CallScreen: View {
             Button("Continue without encryption", role: .destructive) { if let id = askGoClear { engine.goUnencrypted(id) }; askGoClear = nil }
             Button("Keep it encrypted", role: .cancel) { askGoClear = nil }
         } message: { Text("Everything said from now on can be heard by anyone on the network between you. Only do this if you have a reason.") }
-        .sheet(isPresented: $showMore) { moreSheet(c).sheetCard(.height(300)).preferredColorScheme(.dark) }
+        .sheet(isPresented: $showMore) { moreSheet(c).dynamicTypeSize(...DynamicTypeSize.xxxLarge).sheetCard(.height(300)).preferredColorScheme(.dark) }
     }
 
     private func securityLine(_ c: SIPEngine.CallInfo) -> (text: String, icon: String, color: Color)? {

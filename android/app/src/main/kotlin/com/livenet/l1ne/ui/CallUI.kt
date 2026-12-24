@@ -1,5 +1,6 @@
 package com.livenet.l1ne.ui
 
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -139,21 +140,25 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
             Big(CallDanger, Icons.Filled.CallEnd, "decline") { engine.hangup(call.id) }; Big(CallBrand, Icons.Filled.Call, "accept") { engine.answer(call.id) } }
         else Box(Modifier.padding(bottom = 34.dp * cs())) { Big(CallDanger, Icons.Filled.CallEnd, null) { engine.hangup(call.id) } }
     }
-    Surface(Modifier.fillMaxSize(), color = CallBg) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            if (hinge != null) {
-                val d = androidx.compose.ui.platform.LocalDensity.current
-                val topDp = with(d) { hinge.top.toDp() }; val gapDp = with(d) { hinge.height.toDp() }
-                Column(Modifier.widthIn(max = 520.dp).fillMaxSize().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Column(Modifier.fillMaxWidth().height(topDp).windowInsetsPadding(WindowInsets.statusBars), horizontalAlignment = Alignment.CenterHorizontally) { header(); Spacer(Modifier.weight(1f)) }
-                    Spacer(Modifier.height(gapDp))
-                    Column(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.navigationBars), horizontalAlignment = Alignment.CenterHorizontally) { Spacer(Modifier.weight(1f)); controls() }
+    // this screen cannot scroll, so all its text stops growing at 1.3x (the encryption code and its buttons would push the end button off)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, 1.3f))) {
+        Surface(Modifier.fillMaxSize(), color = CallBg) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                if (hinge != null) {
+                    val d = androidx.compose.ui.platform.LocalDensity.current
+                    val topDp = with(d) { hinge.top.toDp() }; val gapDp = with(d) { hinge.height.toDp() }
+                    Column(Modifier.widthIn(max = 520.dp).fillMaxSize().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.fillMaxWidth().height(topDp).windowInsetsPadding(WindowInsets.statusBars), horizontalAlignment = Alignment.CenterHorizontally) { header(); Spacer(Modifier.weight(1f)) }
+                        Spacer(Modifier.height(gapDp))
+                        Column(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.navigationBars), horizontalAlignment = Alignment.CenterHorizontally) { Spacer(Modifier.weight(1f)); controls() }
+                    }
+                } else Column(Modifier.widthIn(max = 520.dp).fillMaxSize().systemBarsPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    header(); Spacer(Modifier.weight(1f)); controls()
                 }
-            } else Column(Modifier.widthIn(max = 520.dp).fillMaxSize().systemBarsPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                header(); Spacer(Modifier.weight(1f)); controls()
+                // call waiting floats over the call screen, so it never pushes the controls off a short window
+                engine.waitingCall?.let { w -> Box(Modifier.widthIn(max = 520.dp).statusBarsPadding().padding(top = 56.dp)) { WaitingBanner(w, engine) } }
             }
-            // call waiting floats over the call screen, so it never pushes the controls off a short window
-            engine.waitingCall?.let { w -> Box(Modifier.widthIn(max = 520.dp).statusBarsPadding().padding(top = 56.dp)) { WaitingBanner(w, engine) } }
         }
     }
 
@@ -270,13 +275,14 @@ private fun TransferDialog(call: CallInfo, engine: SipEngine, onClose: () -> Uni
         if (ok) onClose()
     }
     AlertDialog(onClose, containerColor = CallSheet, title = { Text("Transfer to…", color = CallText) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!askFirst, { askFirst = false }, label = { Text("Transfer now") }); FilterChip(askFirst, { askFirst = true }, label = { Text("Ask first") })
             }
             Text(if (askFirst) "Calls the new person with this caller on hold. Once they answer, you choose Complete transfer, or Cancel to go back to this caller."
                  else "Sends this caller to the new person straight away. If nobody answers there, you are not on the line any more.", color = CallMuted, fontSize = 12.sp)
-            OutlinedTextField(typed, { typed = it }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), singleLine = true, label = { Text("Extension or address") })
+            OutlinedTextField(typed, { typed = it }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), singleLine = true, label = { Text("Extension or address", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
             contacts.filter { typed.isEmpty() || it.name.contains(typed, true) || it.address.contains(typed, true) }.take(5).forEach { c ->
                 Row(Modifier.fillMaxWidth().clickable { go(c.address) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Avatar(32.dp, initialsOf(c.name), CallBrand.copy(alpha = 0.14f)); Spacer(Modifier.width(10.dp)); Column { Text(c.name, color = CallText); Text(c.address, fontSize = 12.sp, color = CallMuted) } } }
         } },
