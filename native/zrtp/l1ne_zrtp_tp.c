@@ -312,8 +312,8 @@ static pjmedia_transport_op zt_op = {
 };
 
 pjmedia_transport *l1ne_zrtp_on_create_media_transport(pjsua_call_id call_id, unsigned media_idx, pjmedia_transport *base, unsigned flags) {
-    pjsua_call_info ci; (void)media_idx;
-    if (!base || !G.lock || pjsua_call_get_info(call_id, &ci) != PJ_SUCCESS) return base;
+    pjsua_call_info ci;
+    if (media_idx != 0 || !base || !G.lock || pjsua_call_get_info(call_id, &ci) != PJ_SUCCESS) return base;
     int mode = ci.acc_id >= 0 && ci.acc_id < PJSUA_MAX_ACC ? g_mode[ci.acc_id] : 0;
     if (mode == 0) return base;
     pj_pool_t *pool = pjmedia_endpt_create_pool(pjsua_get_pjmedia_endpt(), "l1ne_zrtp%p", 1024, 1024);

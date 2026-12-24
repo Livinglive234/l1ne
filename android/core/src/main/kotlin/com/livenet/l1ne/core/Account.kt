@@ -44,6 +44,8 @@ data class Account(
     val plusTo00: Boolean = false,
     val voicemailURI: String = "*97",
     val mwiEnabled: Boolean = true,
+    /** Calls on this account carry video. Off by default; not offered with ZRTP, which protects the audio only. */
+    val videoEnabled: Boolean = false,
     val iceEnabled: Boolean = false,
     val turnEnabled: Boolean = false,
     val stunServer: String = "",

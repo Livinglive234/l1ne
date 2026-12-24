@@ -34,7 +34,7 @@ import kotlin.test.assertTrue
  */
 @RunWith(AndroidJUnit4::class)
 class WireTest {
-    @get:Rule val perms: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.RECORD_AUDIO)
+    @get:Rule val perms: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
 
     companion object {
         private val args = InstrumentationRegistry.getArguments()
@@ -104,6 +104,25 @@ class WireTest {
         main { engine.toggleHold(id) }; waitServer("dir=sendrecv")
         main { engine.hangup(id) }; waitServer("BYE"); waitFor("call gone") { engine.calls.value.isEmpty() }
         assertEquals(Direction.OUTGOING, callLog.records.value.first().direction)
+    }
+    // ---------------- video ----------------
+    @Test fun aVideoCallOffersVideoAndShowsAPicture() {
+        val a = registered(account("7100") { it.copy(videoEnabled = true) }); dial(a, "1011")
+        waitFor("answered with video") { onlyCall()?.let { it.active && it.video } == true }
+        assertTrue(serverSaw("m=video")); waitServer("VIDEO first packet", 20)
+        waitFor("a picture size", 20) { com.livenet.l1ne.sip.Native.nVideoSize(onlyCall()!!.id, false) != 0 }
+        val id = onlyCall()!!.id
+        main { engine.toggleHold(id) }; waitServer("dir=sendonly"); main { engine.toggleHold(id) }; waitServer("dir=sendrecv")
+        waitFor("video back after hold") { onlyCall()?.video == true }
+        main { engine.hangup(id) }; waitFor("call gone") { engine.calls.value.isEmpty() }
+    }
+    @Test fun anAccountWithoutVideoNeverOffersIt() {
+        val a = registered(account("7100")); dial(a, "1011"); waitFor("answered") { onlyCall()?.active == true }
+        assertFalse(serverSaw("m=video")); assertFalse(onlyCall()!!.video)
+    }
+    @Test fun aZrtpAccountDoesNotOfferVideo() {
+        val a = registered(account("7100", media = Media.ZRTP) { it.copy(videoEnabled = true) }); dial(a, "1011"); waitFor("answered") { onlyCall()?.active == true }
+        assertFalse(serverSaw("m=video"))
     }
     @Test fun aBusyNumberEndsTheCall() { val a = registered(account("7100")); dial(a, "1002"); waitServer("486 Busy"); waitFor("call gone") { engine.calls.value.isEmpty() } }
     @Test fun aDeclinedCallEndsTheCall() { val a = registered(account("7100")); dial(a, "1006"); waitServer("603 Decline"); waitFor("call gone") { engine.calls.value.isEmpty() } }
@@ -364,7 +383,7 @@ class WireTest {
         // a call can end an instant before the app acts on it; PJSIP checks ids with an assertion that would abort the process, so the native layer must never pass one on
         val N = com.livenet.l1ne.sip.Native
         for (id in intArrayOf(-1, 0, 3, 77, 100000)) {
-            N.nStats(id); N.nHangup(id); N.nAnswer(id, 200); N.nDtmf(id, "1"); N.nMute(id, true); N.nHold(id, true); N.nRecord(id, "/dev/null", true); N.nRecord(id, "", false)
+            N.nStats(id); N.nHangup(id); N.nAnswer(id, 200, true); N.nDtmf(id, "1"); N.nMute(id, true); N.nHold(id, true); N.nRecord(id, "/dev/null", true); N.nRecord(id, "", false)
             N.nXfer(id, "sip:x@y"); N.nXferReplaces(id, id + 1)
         }
         val a = registered(account("7100")); dial(a, "1001"); waitServer("INVITE 1001"); waitFor("the call") { engine.calls.value.isNotEmpty() }

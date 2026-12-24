@@ -1,0 +1,28 @@
+/* Video on calls, shared by both apps. A call carries video only when its account has "Video calls" on: everything else stays voice-only
+ * (scripts/patches/pjsua-video-opt-in.patch). The apps turn it off for ZRTP accounts, because ZRTP protects the audio only. */
+#ifndef L1NE_VIDEO_H
+#define L1NE_VIDEO_H
+#include <pjsua-lib/pjsua.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Before the account is added: remembers the switch and sets the account to show the other side's picture and send the camera's. */
+void l1ne_video_account_config(pjsua_acc_config *ac, int on);
+/* After it is added (l1ne_video_account_config's switch, now under its id). */
+void l1ne_video_set_account(int acc, int on);
+
+/* For a call this phone places. */
+void l1ne_video_call_setting(int acc, pjsua_call_setting *cs);
+
+/* Answers `call` with `code`. `by_hand` is 0 for a call answered automatically (an intercom): the camera is never turned on by itself. */
+pj_status_t l1ne_video_answer(int call, unsigned code, int by_hand);
+
+/* 1 when the call has video now; fills the window of the other side's picture and of the own camera's preview (-1 when there is none). */
+int l1ne_video_windows(int call, int *remote_wid, int *preview_wid);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

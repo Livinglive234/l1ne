@@ -149,6 +149,7 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, 1.3f))) {
         Surface(Modifier.fillMaxSize(), color = CallBg) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                if (call.video && call.active) VideoLayer(call.id, held)
                 if (hinge != null) {
                     val d = androidx.compose.ui.platform.LocalDensity.current
                     val topDp = with(d) { hinge.top.toDp() }; val gapDp = with(d) { hinge.height.toDp() }

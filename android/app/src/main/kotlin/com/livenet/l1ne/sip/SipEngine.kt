@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 data class CallInfo(val id: Int, val remote: String, val incoming: Boolean, val state: Int, val status: Int, val reason: String,
-                    val connectedSecs: Long, val accountID: String?) {
+                    val connectedSecs: Long, val accountID: String?, val video: Boolean = false) {
     val active get() = state == 5                     // PJSIP_INV_STATE_CONFIRMED
     val ended get() = state == 6                      // DISCONNECTED
     val ringing get() = state in 1..4 && !active
@@ -72,6 +72,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         val ca = File(app.filesDir, "cacert.pem").also { f -> app.assets.open("cacert.pem").use { i -> f.outputStream().use { o -> i.copyTo(o) } } }
         Native.listener = { t, a, b, s1, s2 -> main.post { event(t, a, b, s1, s2) } }
         Native.nZrtpCache(java.io.File(app.filesDir, "zrtp.cache").absolutePath)
+        org.pjsip.PjCameraInfo2.SetCameraManager(app.getSystemService(android.hardware.camera2.CameraManager::class.java))   // PJSIP's camera code asks for this before it starts
         started = Native.nInit(ca.absolutePath, settings.allowIPv6) == 0
         if (started) { applyDns(); syncPresence(); applyCodecs(); Native.nEarlyMedia(settings.acceptEarlyMedia) }
         watchNetwork(); main.postDelayed(statsLoop, 2000)
@@ -94,7 +95,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
             "incoming", "call" -> {
                 val f = s2.split("|")
                 val ci = CallInfo(a, s1, f.getOrNull(0) == "1", b, f.getOrNull(1)?.toIntOrNull() ?: 0, f.getOrNull(2) ?: "", f.getOrNull(3)?.toLongOrNull() ?: 0,
-                    f.getOrNull(5)?.toIntOrNull()?.let { accOfPJ[it] })
+                    f.getOrNull(5)?.toIntOrNull()?.let { accOfPJ[it] }, video = f.getOrNull(7) == "1")
                 val old = _calls.value.firstOrNull { it.id == a }
                 if (telecom != null) {
                     if (a !in telecomKnown && !ci.ended && ci.incoming) { telecomKnown.add(a); if (!telecom!!.reportIncoming(a, contactName(ci), ci.peerAddress)) telecomKnown.remove(a) }
@@ -103,7 +104,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
                 }
                 if (ci.active && a !in connectedAt) connectedAt[a] = System.currentTimeMillis() - ci.connectedSecs * 1000
                 if (ci.ended) connectedAt.remove(a)
-                if (type == "incoming" && started) Native.nAnswer(a, if (settings.allowOutgoingEarlyMedia) 183 else 180)
+                if (type == "incoming" && started) Native.nAnswer(a, if (settings.allowOutgoingEarlyMedia) 183 else 180, false)
                 _calls.value = if (ci.ended) _calls.value.filter { it.id != a } else if (old == null) _calls.value + ci else _calls.value.map { if (it.id == a) ci.copy(accountID = old.accountID) else it }
                 if (ci.active && old?.active != true && settings.autoRecord) toggleRecord(a)
                 if (type == "incoming" && f.getOrNull(6) == "1") maybeAutoAnswer(a)
@@ -147,7 +148,8 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         val id = Native.nAddAccount(if (name.isEmpty()) "sip:${a.username}@${a.domain}" else "\"$name\" <sip:${a.username}@${a.domain}>", reg, route,
             a.authUser.ifEmpty { a.username }, password ?: store.secret(a.id),
             when (a.media) { Media.NONE -> 0; Media.SRTP_SDES -> 1; Media.SRTP_DTLS -> 2; Media.ZRTP -> 3 }, a.mediaMandatory, a.transport == Transport.TLS,
-            maxOf(60, a.expires), a.mwiEnabled, settings.allowIPv6, a.stunServer, a.iceEnabled, a.turnEnabled, a.turnUser, store.turnSecret(a.id))
+            maxOf(60, a.expires), a.mwiEnabled, settings.allowIPv6, a.stunServer, a.iceEnabled, a.turnEnabled, a.turnUser, store.turnSecret(a.id),
+            a.videoEnabled && a.media != Media.ZRTP && app.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
         if (id < 0) { setReg(a.id, "Could not add account (error ${-id})"); return }
         pjAcc[a.id] = id; accOfPJ[id] = a.id
         val zrtp = a.media == Media.ZRTP
@@ -258,7 +260,8 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         val id = Native.nCall(pj, uri); if (id < 0) return false
         return placed(id, uri, Redial(null, uri, from.id, attempt), from.id, uri.removePrefix("sip:").substringBefore('@'), uri.removePrefix("sip:"))
     }
-    fun answer(id: Int) { if (started) { holdOthers(except = id); currentId.value = id; Native.nAnswer(id, 200) } }
+    /** [byHand] is false for a call answered automatically, which never turns the camera on. */
+    fun answer(id: Int, byHand: Boolean = true) { if (started) { holdOthers(except = id); currentId.value = id; Native.nAnswer(id, 200, byHand) } }
     private fun holdOthers(except: Int) { _calls.value.filter { it.id != except && it.active && it.id !in held.value }.forEach { toggleHold(it.id) } }
     fun hangup(id: Int) { userEnded.add(id); if (started) Native.nHangup(id) }
     fun hangupAll() { _calls.value.forEach { userEnded.add(it.id) }; Native.nHangupAll() }
@@ -277,7 +280,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
             if (_calls.value.none { it.id == id && !it.active && !it.ended }) return@postDelayed
             autoAnswered.value = autoAnswered.value + (id to acc.autoAnswerMic)
             if (!acc.autoAnswerMic) { Native.nMute(id, true); syncMuted() }          // remembered by the native layer, so it is already muted when the media comes up
-            answer(id); CallNotifications.showAnswered(app, id, contactName(c))
+            answer(id, byHand = false); CallNotifications.showAnswered(app, id, contactName(c))
             showNotice("Auto-answered a call from ${contactName(c)}. Your microphone is ${if (acc.autoAnswerMic) "ON: they can hear you" else "off: you can hear them, they cannot hear you"}.")
         }, 400)
     }

@@ -1,0 +1,79 @@
+diff --git a/pjmedia/src/pjmedia-codec/and_vid_mediacodec.cpp b/pjmedia/src/pjmedia-codec/and_vid_mediacodec.cpp
+index f9aeba0..26a0bfd 100644
+--- a/pjmedia/src/pjmedia-codec/and_vid_mediacodec.cpp
++++ b/pjmedia/src/pjmedia-codec/and_vid_mediacodec.cpp
+@@ -202,6 +202,8 @@ typedef struct and_media_codec_data
+     unsigned                     enc_processed;
+     AMediaCodecBufferInfo        enc_buf_info;
+     int                          enc_output_buf_idx;
++    pj_uint8_t                  *enc_copy;      /* writable copy of the frame */
++    unsigned                     enc_copy_cap;
+ 
+     /* Decoder state */
+     AMediaCodec                 *dec;
+@@ -370,16 +372,25 @@ static pj_status_t decode_vpx(pjmedia_vid_codec *codec,
+ 
+ 
+ #if PJMEDIA_HAS_AND_MEDIA_H264
+-static pj_str_t H264_sw_encoder[] = {{(char *)"OMX.google.h264.encoder\0",
+-                                      23}};
+-static pj_str_t H264_hw_encoder[] =
+-                                  {{(char *)"OMX.qcom.video.encoder.avc\0", 26},
+-                                  {(char *)"OMX.Exynos.avc.Encoder\0", 22}};
+-static pj_str_t H264_sw_decoder[] = {{(char *)"OMX.google.h264.decoder\0",
+-                                      23}};
+-static pj_str_t H264_hw_decoder[] =
+-                                  {{(char *)"OMX.qcom.video.decoder.avc\0", 26},
+-                                  {(char *)"OMX.Exynos.avc.dec\0", 18}};
++/* Android 10 and later name their codecs c2.*, older ones OMX.* */
++static pj_str_t H264_sw_encoder[] = {
++    {(char *)"c2.android.avc.encoder\0", 22},
++    {(char *)"OMX.google.h264.encoder\0", 23}};
++static pj_str_t H264_hw_encoder[] = {
++    {(char *)"c2.qti.avc.encoder\0", 18},
++    {(char *)"c2.exynos.h264.encoder\0", 22},
++    {(char *)"c2.mtk.avc.encoder\0", 18},
++    {(char *)"OMX.qcom.video.encoder.avc\0", 26},
++    {(char *)"OMX.Exynos.avc.Encoder\0", 22}};
++static pj_str_t H264_sw_decoder[] = {
++    {(char *)"c2.android.avc.decoder\0", 22},
++    {(char *)"OMX.google.h264.decoder\0", 23}};
++static pj_str_t H264_hw_decoder[] = {
++    {(char *)"c2.qti.avc.decoder\0", 18},
++    {(char *)"c2.exynos.h264.decoder\0", 22},
++    {(char *)"c2.mtk.avc.decoder\0", 18},
++    {(char *)"OMX.qcom.video.decoder.avc\0", 26},
++    {(char *)"OMX.Exynos.avc.dec\0", 18}};
+ #endif
+ 
+ #if PJMEDIA_HAS_AND_MEDIA_VP8
+@@ -1186,7 +1197,10 @@ static pj_status_t and_media_codec_encode_begin(pjmedia_vid_codec *codec,
+     if (input_buf && output_size >= input->size) {
+         pj_memcpy(input_buf, input->buf, input->size);
+         am_status = AMediaCodec_queueInputBuffer(and_media_data->enc,
+-                                     buf_info.index, 0, input->size, 0, 0);
++                                     buf_info.index, 0, input->size,
++                                     /* c2.* encoders need real, rising times
++                                      * (microseconds from the 90 kHz clock) */
++                                     input->timestamp.u64 * 100 / 9, 0);
+         if (am_status != AMEDIA_OK) {
+             PJ_LOG(4, (THIS_FILE, "Encoder queueInputBuffer return %d",
+                        am_status));
+@@ -1228,7 +1242,16 @@ static pj_status_t and_media_codec_encode_begin(pjmedia_vid_codec *codec,
+         goto on_return;
+     }
+     and_media_data->enc_processed = 0;
+-    and_media_data->enc_frame_whole = output_buf;
++    /* The packetizer writes its headers into the frame, and c2.* encoders
++     * hand out read-only buffers: work on a copy.
++     */
++    if ((unsigned)buf_info.size > and_media_data->enc_copy_cap) {
++        and_media_data->enc_copy_cap = buf_info.size * 2;
++        and_media_data->enc_copy = (pj_uint8_t*)
++            pj_pool_alloc(and_media_data->pool, and_media_data->enc_copy_cap);
++    }
++    pj_memcpy(and_media_data->enc_copy, output_buf, buf_info.size);
++    and_media_data->enc_frame_whole = and_media_data->enc_copy;
+     and_media_data->enc_output_buf_idx = buf_info.index;
+     and_media_data->enc_frame_size = and_media_data->enc_buf_info.size;
+ 

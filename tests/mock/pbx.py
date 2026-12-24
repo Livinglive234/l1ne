@@ -8,7 +8,8 @@ instance covers every scenario:
   INVITE     1001 answers (200 OK, SDP: first offered codec, SRTP echoed if offered)   1002: 486 Busy   1003: 183 early media, then 200
              1004: rings (180) forever   1005: 404   1006: 603 Decline   1007: answers with media on port 40001: a peer with no ZRTP that plays a higher tone in the clear (when --zrtp-peer is given)
              1010: answers with Opus (every other extension answers with a codec that is not Opus, as a PBX without Opus does)
-             1008: Asterisk-style bridge: answers with media on port 40003, a relay that rewrites RTP headers and drops anything that is not RTP (ZRTP), like Asterisk bridging two phones
+             1011: takes video (H.264) and bounces the phone's own picture back; other extensions refuse video
+  1008: Asterisk-style bridge: answers with media on port 40003, a relay that rewrites RTP headers and drops anything that is not RTP (ZRTP), like Asterisk bridging two phones
              1009: Asterisk with direct media: the same, then re-INVITEs the phone to the ZRTP peer (port 40000) a moment after answering, as direct_media=yes does
              anything else: answered like 1001; its media goes to port 40000, where --zrtp-peer (tests/zrtp/zrtp_peer.c) speaks ZRTP when it is started
              re-INVITE (hold/resume) is answered and logged with its direction; BYE, REFER (with progress reports; a transfer to 7404 fails), INFO, CANCEL, MESSAGE, SUBSCRIBE are answered
@@ -94,6 +95,30 @@ def sdp_answer(offer, host, port=40000, opus=False):
     if "SAVP" in proto and c: s += f"a=crypto:{c.group(1)} {c.group(2)} inline:{FIXED_KEY}\r\n"
     return s + f"a={d}\r\n"
 
+def video_answer(offer, extension):
+    """The video part of an answer: nothing when the offer has no video; 1011 takes H.264 and bounces the phone's own stream back to it; anyone else refuses (port 0)."""
+    m = re.search(r"^m=video (\d+) (\S+) (.*)$", offer, re.M)
+    if not m: return ""
+    proto, fmts = m.group(2), m.group(3).split(); part = offer[m.start():]
+    h264 = next((f for f in fmts if re.search(rf"^a=rtpmap:{f} H264/", part, re.M | re.I)), None)
+    if extension != "1011" or not h264: return f"m=video 0 {proto} {fmts[0]}\r\n"
+    s = f"m=video {VIDEO_PORT} {proto} {h264}\r\n"
+    for l in part.splitlines():
+        if l.startswith((f"a=rtpmap:{h264} ", f"a=fmtp:{h264} ")): s += l + "\r\n"
+    c = re.search(r"^a=crypto:(\d+) (\S+) inline", part, re.M)
+    if "SAVP" in proto and c: s += f"a=crypto:{c.group(1)} {c.group(2)} inline:{FIXED_KEY}\r\n"
+    return s + "a=sendrecv\r\n"
+
+VIDEO_PORT = 40010
+class VideoEcho(asyncio.DatagramProtocol):
+    """Sends the phone's video back to it under another SSRC (its own would read as a loop). Plain RTP only: SRTP would need the key."""
+    def connection_made(self, t): self.t = t; self.seen = 0
+    def datagram_received(self, data, addr):
+        if len(data) < 12 or data[0] >> 6 != 2 or 200 <= data[1] <= 206: return      # RTCP and anything else is dropped
+        self.seen += 1
+        if self.seen == 1: log("VIDEO first packet from the phone")
+        self.t.sendto(data[:8] + bytes(b ^ 0x5A for b in data[8:12]) + data[12:], addr)
+
 def media_summary(body):
     out = []
     for l in body.splitlines():
@@ -142,7 +167,7 @@ async def process(text, send, host, proto):
     elif method == "OPTIONS": await send(reply(200, "OK", hs, vias))
     elif method == "INVITE":
         callee = user_of(ruri); cid = hs["call-id"]; first = cid not in dialogs
-        ans = sdp_answer(body, host, mport(callee), callee == "1010")          # what this extension answers with (the same for every answer in the call)
+        ans = sdp_answer(body, host, mport(callee), callee == "1010") + video_answer(body, callee if first else dialogs[cid]["callee"])   # a re-INVITE is sent to the contact, not the number          # what this extension answers with (the same for every answer in the call)
         if not first:   # re-INVITE: hold or resume
             offer_dir = next((x for x in ("sendonly", "inactive", "recvonly", "sendrecv") if f"a={x}" in body), "sendrecv")
             log("re-INVITE", f"dir={offer_dir}", "(hold)" if offer_dir in ("sendonly", "inactive") else "(resume)")
@@ -365,6 +390,7 @@ async def main():
     loop = asyncio.get_running_loop()
     await asyncio.start_server(tcp_client, args.host, args.sip_port)
     await loop.create_datagram_endpoint(UdpSip, local_addr=(args.host, args.sip_port))
+    await loop.create_datagram_endpoint(VideoEcho, local_addr=(args.host, VIDEO_PORT))
     await loop.create_datagram_endpoint(Stun, local_addr=(args.host, args.stun_port))
     await loop.create_datagram_endpoint(Dns, local_addr=(args.host, args.dns_port))
     await asyncio.start_server(http, args.host, args.http_port)

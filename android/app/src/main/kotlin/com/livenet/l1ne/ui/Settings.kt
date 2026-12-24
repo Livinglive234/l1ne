@@ -376,6 +376,13 @@ fun AccountEditorScreen(id: String?, onSubmit: ((Account, String) -> Unit)? = nu
                 SectionHeader("Voicemail")
                 Card { Field("Voicemail number or address", a.voicemailURI, { a = a.copy(voicemailURI = it) }); SwitchRow("Message waiting indicator (MWI)", a.mwiEnabled) { a = a.copy(mwiEnabled = it) } }
                 FooterText("What to dial to reach your voicemail. PBXes differ: *97 on FreePBX, 8500 or *86 on others, or a full address like sip:voicemail@example.com. Leave it empty to hide the voicemail button.")
+                SectionHeader("Video")
+                val videoCtx = androidx.compose.ui.platform.LocalContext.current
+                val askCamera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> a = a.copy(videoEnabled = ok) }
+                Card { SwitchRow("Video calls", a.videoEnabled && a.media != Media.ZRTP, enabled = a.media != Media.ZRTP) { on ->
+                    if (on && videoCtx.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) askCamera.launch(android.Manifest.permission.CAMERA) else a = a.copy(videoEnabled = on) } }
+                FooterText(if (a.media == Media.ZRTP) "Not available with ZRTP yet: it protects the audio only, and video would be sent unprotected."
+                    else "Calls you place and answer send your camera's picture and show the other side's, when both ends have video. A call answered automatically never turns the camera on.")
                 SectionHeader("Auto answer")
                 Card {
                     SwitchRow("Answer intercom calls automatically", a.autoAnswer) { if (it) confirmAuto = "on" else a = a.copy(autoAnswer = false, autoAnswerMic = false) }

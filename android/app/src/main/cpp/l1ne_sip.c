@@ -38,13 +38,16 @@ static void reg_thread(void) { if (!pj_thread_is_registered()) { static pj_threa
 #include "l1ne_opus.h"
 #include "l1ne_dns.h"
 #include "l1ne_presence.h"
+#include "l1ne_video.h"
+#include <android/native_window_jni.h>
 static int g_auto[PJSUA_MAX_CALLS];            /* the INVITE asked to be answered automatically (an intercom or page) */
 static void send_call(pjsua_call_id id, const char *type) {
     pjsua_call_info ci; if (pjsua_call_get_info(id, &ci) != 0) return;
     char remote[256], lbl[128], s2[512];
     cstr(ci.remote_info, remote, sizeof remote); cstr(ci.last_status_text, lbl, sizeof lbl);
-    /* s2: role|lastStatus|reason|connectedSeconds|media|account|asksForAutoAnswer */
-    snprintf(s2, sizeof s2, "%d|%d|%s|%ld|%d|%d|%d", (int)ci.role, (int)ci.last_status, lbl, (long)ci.connect_duration.sec, (int)ci.media_status, (int)ci.acc_id, id >= 0 && id < PJSUA_MAX_CALLS ? g_auto[id] : 0);
+    /* s2: role|lastStatus|reason|connectedSeconds|media|account|asksForAutoAnswer|hasVideo */
+    int rw, pw, vid = l1ne_video_windows(id, &rw, &pw);
+    snprintf(s2, sizeof s2, "%d|%d|%s|%ld|%d|%d|%d|%d", (int)ci.role, (int)ci.last_status, lbl, (long)ci.connect_duration.sec, (int)ci.media_status, (int)ci.acc_id, id >= 0 && id < PJSUA_MAX_CALLS ? g_auto[id] : 0, vid);
     emit(type, id, (int)ci.state, remote, s2);
 }
 /* ZRTP: "state|code|cacheMismatch|knownBefore|verified|failure" for a call, as it changes (see native/zrtp) */
@@ -150,7 +153,7 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nInit(JNIEnv *env, jclas
 
 /* srtp: 0 none, 1 SDES, 2 DTLS, 3 ZRTP; mandatory 0/1 */
 JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nAddAccount(JNIEnv *env, jclass c, jstring jid, jstring jreg, jstring jroute, jstring juser, jstring jpass,
-        jint srtp, jboolean mandatory, jboolean secureSig, jint expires, jboolean mwi, jboolean ipv6, jstring jstun, jboolean ice, jboolean turn, jstring jtuser, jstring jtpass) {
+        jint srtp, jboolean mandatory, jboolean secureSig, jint expires, jboolean mwi, jboolean ipv6, jstring jstun, jboolean ice, jboolean turn, jstring jtuser, jstring jtpass, jboolean video) {
     (void)c; reg_thread();
     const char *id = (*env)->GetStringUTFChars(env, jid, NULL), *reg = (*env)->GetStringUTFChars(env, jreg, NULL), *route = (*env)->GetStringUTFChars(env, jroute, NULL),
                *user = (*env)->GetStringUTFChars(env, juser, NULL), *pass = (*env)->GetStringUTFChars(env, jpass, NULL);
@@ -177,23 +180,44 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nAddAccount(JNIEnv *env,
         ac.turn_cfg.turn_auth_cred.data.static_cred.data = pjdup(tp);
     }
     (*env)->ReleaseStringUTFChars(env, jstun, stun); (*env)->ReleaseStringUTFChars(env, jtuser, tu); (*env)->ReleaseStringUTFChars(env, jtpass, tp);
+    l1ne_video_account_config(&ac, video);
     pjsua_acc_id out = -1;
     // PJSIP aborts the whole app if its account table (PJSUA_MAX_ACC) is full; report an error instead
     pj_status_t st = pjsua_acc_get_count() >= PJSUA_MAX_ACC ? PJ_ETOOMANY : pjsua_acc_add(&ac, PJ_TRUE, &out);
     (*env)->ReleaseStringUTFChars(env, jid, id); (*env)->ReleaseStringUTFChars(env, jreg, reg); (*env)->ReleaseStringUTFChars(env, jroute, route);
     (*env)->ReleaseStringUTFChars(env, juser, user); (*env)->ReleaseStringUTFChars(env, jpass, pass);
-    if (st == PJ_SUCCESS) l1ne_zrtp_set_account_mode(out, srtp == 3 ? (mandatory ? 2 : 1) : 0);
+    if (st == PJ_SUCCESS) { l1ne_zrtp_set_account_mode(out, srtp == 3 ? (mandatory ? 2 : 1) : 0); l1ne_video_set_account(out, video); }
     return st == PJ_SUCCESS ? out : -st;
 }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nDelAccount(JNIEnv *e, jclass c, jint acc) { (void)e; (void)c; reg_thread(); pjsua_acc_del(acc); }
 
 JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nCall(JNIEnv *env, jclass c, jint acc, jstring juri) {
     (void)c; reg_thread(); const char *u = (*env)->GetStringUTFChars(env, juri, NULL); pj_str_t uri = pj_str((char *)u);
-    pjsua_call_setting cs; pjsua_call_setting_default(&cs); cs.txt_cnt = 0; pjsua_call_id id = -1;          /* audio only: no real-time-text stream in the offer (PJSIP defaults to one) */
+    pjsua_call_setting cs; pjsua_call_setting_default(&cs); cs.txt_cnt = 0; l1ne_video_call_setting(acc, &cs); pjsua_call_id id = -1;          /* no real-time-text stream in the offer (PJSIP defaults to one) */
     pj_status_t st = pjsua_call_make_call(acc, &uri, &cs, NULL, NULL, &id);
     (*env)->ReleaseStringUTFChars(env, juri, u); return st == PJ_SUCCESS ? id : -1;
 }
-JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nAnswer(JNIEnv *e, jclass c, jint call, jint code) { (void)e; (void)c; reg_thread(); if (!l1ne_call_live(call)) return; pjsua_call_answer(call, code, NULL, NULL); }
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nAnswer(JNIEnv *e, jclass c, jint call, jint code, jboolean byHand) { (void)e; (void)c; reg_thread(); l1ne_video_answer(call, code, byHand ? 1 : 0); }
+
+JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nVideoSize(JNIEnv *e, jclass c, jint call, jboolean preview) {
+    (void)e; (void)c; reg_thread(); int rw, pw; pjsua_vid_win_info wi;
+    if (!l1ne_video_windows(call, &rw, &pw)) return 0;
+    int wid = preview ? pw : rw;
+    if (wid < 0 || pjsua_vid_win_get_info(wid, &wi) != PJ_SUCCESS) return 0;
+    return (jint)((wi.size.w << 16) | (wi.size.h & 0xffff));
+}
+
+/* Puts the other side's picture (preview 0) or the own camera's (preview 1) of a video call on `surface`. The renderer keeps the window it is given. */
+JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nVideoSurface(JNIEnv *env, jclass c, jint call, jboolean preview, jobject surface) {
+    (void)c; reg_thread(); int rw, pw;
+    if (!l1ne_video_windows(call, &rw, &pw)) return JNI_FALSE;
+    int wid = preview ? pw : rw; if (wid < 0) return JNI_FALSE;
+    ANativeWindow *w = surface ? ANativeWindow_fromSurface(env, surface) : NULL;
+    pjmedia_vid_dev_hwnd h; memset(&h, 0, sizeof h); h.type = PJMEDIA_VID_DEV_HWND_TYPE_ANDROID; h.info.android.window = w;
+    pj_status_t st = pjsua_vid_win_set_win(wid, &h);
+    if (st != PJ_SUCCESS && w) ANativeWindow_release(w);
+    return st == PJ_SUCCESS ? JNI_TRUE : JNI_FALSE;
+}
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nHangup(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); if (!l1ne_call_live(call)) return; pjsua_call_hangup(call, 0, NULL, NULL); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nHangupAll(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); pjsua_call_hangup_all(); }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nDtmf(JNIEnv *env, jclass c, jint call, jstring d) {

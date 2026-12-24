@@ -14,10 +14,12 @@ object Native {
     @JvmStatic external fun nInit(caFile: String?, ipv6: Boolean): Int
     @JvmStatic external fun nAddAccount(id: String, reg: String, route: String, user: String, pass: String, srtp: Int, mandatory: Boolean,
                                         secureSig: Boolean, expires: Int, mwi: Boolean, ipv6: Boolean,
-                                        stun: String, ice: Boolean, turn: Boolean, turnUser: String, turnPass: String): Int
+                                        stun: String, ice: Boolean, turn: Boolean, turnUser: String, turnPass: String, video: Boolean): Int
     @JvmStatic external fun nDelAccount(acc: Int)
     @JvmStatic external fun nCall(acc: Int, uri: String): Int
-    @JvmStatic external fun nAnswer(call: Int, code: Int)
+    @JvmStatic external fun nAnswer(call: Int, code: Int, byHand: Boolean)
+    @JvmStatic external fun nVideoSurface(call: Int, preview: Boolean, surface: android.view.Surface?): Boolean
+    @JvmStatic external fun nVideoSize(call: Int, preview: Boolean): Int      // width shl 16 or height, 0 when not known
     @JvmStatic external fun nHangup(call: Int)
     @JvmStatic external fun nHangupAll()
     @JvmStatic external fun nDtmf(call: Int, digits: String)
