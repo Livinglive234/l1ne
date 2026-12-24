@@ -160,8 +160,9 @@ exten => s,1,Set(EXT=${ARG1})
 Where it is called from (a sketch of each; the exact hook points depend on your FreePBX):
 - **A call:** `Gosub(l1ne-push-wake,s,1(${EXTEN},call))` before the `Dial()` to the extension.
 - **A chat message:** `Gosub(l1ne-push-wake,s,1(${EXTEN},message))` in the dialplan context that handles `MESSAGE` for the extension, before `MessageSend()`, so the message is delivered once the phone has registered.
-- **New voicemail:** a script run by Asterisk's voicemail `externnotify` (voicemail.conf), which computes the same three values with `sha1sum` and sends the same request with `{"event":"voicemail"}`. When the phone registers, the PBX sends it the message-waiting
-  notice it already subscribes to, and L1ne shows "New voicemail".
+- **New voicemail:** [relay/pbx/l1ne-push-voicemail.sh](../relay/pbx/l1ne-push-voicemail.sh), run by Asterisk as voicemail.conf's `externnotify=`. Put the master key in `/etc/asterisk/l1ne-push.key` (one line, readable by the
+  `asterisk` user only). It wakes the phone only when the number of new messages goes up and the extension has no registered contact; when the phone registers, the PBX sends it the message-waiting notice it
+  already subscribes to, and L1ne shows "New voicemail". Tested against a fake relay; **not yet run on a real PBX**. If `externnotify` is already in use, set `L1NE_NEXT_NOTIFY` to the old script.
 - **A missed call:** after the `Dial()` returns `NOANSWER`, `BUSY` or `CANCEL` for a phone that was not registered during the call (it never saw the call), `Gosub(l1ne-push-wake,s,1(${EXTEN},missed))`. A phone that rang and was not answered
   records the missed call itself.
 (An extension that has not set up push is answered `404` by the relay, which does nothing harmful: the call just goes on after the wait.)
