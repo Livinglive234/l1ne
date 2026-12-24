@@ -235,7 +235,7 @@ struct RecentsView: View {
         let initials = n.first.map { $0.isLetter } == true ? String(n.split(separator: " ").prefix(2).compactMap { $0.first }).uppercased() : ""
         return ZStack {
             Circle().fill(Theme.surface)
-            if initials.isEmpty { Image(systemName: "person.fill").font(.title3).foregroundStyle(Theme.muted) }
+            if initials.isEmpty { Image(systemName: "person.fill").font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Theme.muted) }
             else { Text(initials).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.brand) }
         }.frame(width: 48, height: 48)
     }
@@ -439,7 +439,7 @@ struct CallScreen: View {
     private func moreMenu(_ c: SIPEngine.CallInfo) -> some View {
         Button { showMore = true } label: {
             VStack(spacing: 8) {
-                Image(systemName: "ellipsis").font(.title2).frame(width: 78, height: 78)
+                Image(systemName: "ellipsis").font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 78, height: 78)
                     .background(CallColors.surface(gray), in: Circle()).overlay(Circle().stroke(CallColors.border(gray))).foregroundStyle(Theme.text)
                 Text("more").font(.footnote).foregroundStyle(Theme.text).dynamicTypeSize(...DynamicTypeSize.accessibility1).lineLimit(1).minimumScaleFactor(0.6)
             }
@@ -492,7 +492,7 @@ struct CallScreen: View {
                 }
             } label: {
                 VStack(spacing: 8) {
-                    Image(systemName: r.kind == .bluetooth ? "headphones" : r.kind == .speaker ? "speaker.wave.3.fill" : "ellipsis.circle.fill").font(.title2).frame(width: 78, height: 78)
+                    Image(systemName: r.kind == .bluetooth ? "headphones" : r.kind == .speaker ? "speaker.wave.3.fill" : "ellipsis.circle.fill").font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 78, height: 78)
                         .background(r.kind == .bluetooth || r.kind == .speaker ? Theme.brand : CallColors.surface(gray), in: Circle())
                         .overlay(Circle().stroke(CallColors.border(gray), lineWidth: r.kind == .bluetooth || r.kind == .speaker ? 0 : 1))
                         .foregroundStyle(r.kind == .bluetooth || r.kind == .speaker ? Theme.onBrand : Theme.text)
@@ -505,7 +505,7 @@ struct CallScreen: View {
     private func roundButton(_ icon: String, _ label: String, on: Bool = false, enabled: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: icon).font(.title2).frame(width: 78, height: 78)
+                Image(systemName: icon).font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 78, height: 78)
                     .background(on ? Theme.brand : CallColors.surface(gray), in: Circle())
                     .overlay(Circle().stroke(CallColors.border(gray), lineWidth: on ? 0 : 1))
                     .foregroundStyle(on ? Theme.onBrand : Theme.text)
@@ -646,7 +646,7 @@ struct DTMFScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { dismiss() } label: { Image(systemName: "chevron.left").font(.title3.weight(.semibold)).frame(width: 36, height: 36) }
+                Button { dismiss() } label: { Image(systemName: "chevron.left").font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 36, height: 36) }
                     .buttonStyle(.plain).accessibilityLabel("Back to the call")
                 Spacer()
             }

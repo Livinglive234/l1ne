@@ -13,7 +13,7 @@ struct VoicemailView: View {
         AppNavStack {
             List(accounts) { a in
                 HStack(spacing: 14) {
-                    Image(systemName: "recordingtape").font(.title3).foregroundStyle(Theme.brand)
+                    Image(systemName: "recordingtape").font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Theme.brand)
                         .frame(width: 48, height: 48).background(Theme.brand.opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text(accounts.count > 1 ? a.title : "Voicemail").font(.body.weight(.medium)).foregroundStyle(Theme.text)

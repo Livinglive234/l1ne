@@ -233,7 +233,7 @@ struct KeypadView: View {
                         Button {                                                  // the phone glyph calls right away
                             dial(dialString(for: c), accountID: c.accountID)
                         } label: {
-                            Image(systemName: "phone.fill").font(.body).foregroundStyle(Theme.brand)
+                            Image(systemName: "phone.fill").font(.body).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Theme.brand)
                                 .frame(width: 52, height: 44).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }

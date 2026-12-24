@@ -5,7 +5,7 @@ struct CallCircleButton: View {
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: "phone.fill").font(.body).foregroundStyle(Theme.brand)
+            Image(systemName: "phone.fill").font(.body).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Theme.brand)
                 .frame(width: 44, height: 44).background(Theme.surface, in: Circle())
         }.buttonStyle(.plain)
     }
@@ -145,7 +145,7 @@ struct ContactDetailView: View {
     private func action(_ icon: String, _ label: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             VStack(spacing: 6) {
-                Image(systemName: icon).font(.title3).foregroundStyle(Theme.brand)
+                Image(systemName: icon).font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Theme.brand)
                     .frame(width: 58, height: 58).background(Theme.surface, in: Circle())
                 Text(label).font(.footnote).foregroundStyle(Theme.text)
             }
