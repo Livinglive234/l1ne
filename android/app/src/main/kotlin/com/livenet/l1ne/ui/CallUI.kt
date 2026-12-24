@@ -1,5 +1,9 @@
 package com.livenet.l1ne.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,7 +93,7 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
             SipEngine.Security.ZRTP -> {
                 Label(Icons.Filled.Lock, "Encrypted by ZRTP (end to end)", CallBrand)
                 zrtpState[call.id]?.let { z ->
-                    Text("Code: ${z.code}" + if (z.verified) "  ·  verified" else "", color = CallText, fontSize = capped(15f, 1.5f), modifier = Modifier.padding(top = 4.dp))
+                    Text("Code: ${z.code}" + if (z.verified) "  ·  verified" else "", color = CallText, fontSize = capped(15f, 1.5f), modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Code: " + z.code.toList().joinToString(" ") + if (z.verified) ", verified" else "" })
                     if (z.cacheMismatch) Text("This is not the same secret as in earlier calls with this person. Read the code to each other; if it differs, hang up.", color = CallDanger, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 16.dp, end = 16.dp))
                     if (!z.verified) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                         TextButton({ engine.zrtpVerified(call.id, true) }) { Text("Code matches") }
@@ -201,17 +205,17 @@ private class Btn(val icon: ImageVector, val label: String, val on: Boolean, val
 @Composable
 private fun RoundBtn(b: Btn) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(88.dp * cs())) {
-        Box(Modifier.size(78.dp * cs()).clip(CircleShape).background(if (b.on) CallBrand else CallSurface).then(if (b.on) Modifier else Modifier.border(1.dp, CallBorder, CircleShape)).clickable(enabled = b.enabled, onClick = b.onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(78.dp * cs()).clip(CircleShape).background(if (b.on) CallBrand else CallSurface).then(if (b.on) Modifier else Modifier.border(1.dp, CallBorder, CircleShape)).clickable(enabled = b.enabled, onClick = b.onClick).semantics { selected = b.on }, contentAlignment = Alignment.Center) {
             Icon(b.icon, b.label, tint = if (b.on) Color(0xFF04120A) else CallText.copy(alpha = if (b.enabled) 1f else 0.4f), modifier = Modifier.size(28.dp)) }
-        Text(b.label, color = CallText.copy(alpha = if (b.enabled) 1f else 0.4f), fontSize = capped(13f), maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 8.dp))
+        Text(b.label, color = CallText.copy(alpha = if (b.enabled) 1f else 0.4f), fontSize = capped(13f), maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 8.dp).clearAndSetSemantics {})   // the circle already says it
     }
 }
 
 @Composable
 private fun Big(color: Color, icon: ImageVector, label: String?, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(78.dp * cs()).clip(CircleShape).background(color).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Icon(icon, label ?: "End", tint = if (color == CallBrand) Color(0xFF04120A) else Color.White, modifier = Modifier.size(32.dp)) }
-        if (label != null) Text(label, color = CallText, fontSize = capped(13f), maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 8.dp))
+        Box(Modifier.size(78.dp * cs()).clip(CircleShape).background(color).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Icon(icon, label ?: "Hang up", tint = if (color == CallBrand) Color(0xFF04120A) else Color.White, modifier = Modifier.size(32.dp)) }
+        if (label != null) Text(label, color = CallText, fontSize = capped(13f), maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 8.dp).clearAndSetSemantics {})
     }
 }
 
@@ -231,7 +235,7 @@ private fun SignalBars(level: Int, n: SipEngine.QualityNumbers?) {
     val tint = if (level >= 3) CallBrand else if (level == 2) Color(0xFFFF9500) else CallDanger
     val word = listOf("", "Poor", "Poor", "Fair", "Good", "Excellent")[level.coerceIn(0, 5)]
     Box {
-        Row(Modifier.clip(CircleShape).background(CallSurface).border(1.dp, CallBorder, CircleShape).clickable { if (n != null) show = true }.padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(2.5.dp), verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.clip(CircleShape).background(CallSurface).border(1.dp, CallBorder, CircleShape).clickable { if (n != null) show = true }.semantics { contentDescription = "Call quality ${word.lowercase()}" }.padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(2.5.dp), verticalAlignment = Alignment.Bottom) {
             for (i in 1..5) Box(Modifier.width(3.5.dp).height((4 + i * 3).dp).clip(CircleShape).background(if (i <= level) tint else CallMuted.copy(alpha = 0.28f)))
         }
         if (show && n != null) Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 120), onDismissRequest = { show = false }) {

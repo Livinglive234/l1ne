@@ -116,7 +116,7 @@ fun ContactsScreen(open: (Dest) -> Unit) {
                             }
                             Text(c.address, style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        CallCircleButton { app.engine.call(c.address, app.store.account(c.accountID) ?: app.store.selected) }
+                        CallCircleButton(c.name) { app.engine.call(c.address, app.store.account(c.accountID) ?: app.store.selected) }
                     }
                     RowDivider()
                     }
@@ -208,7 +208,7 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
                         val missed = r.direction == com.livenet.l1ne.data.Direction.MISSED
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (r.direction == com.livenet.l1ne.data.Direction.OUTGOING) Icons.AutoMirrored.Filled.CallMade else Icons.AutoMirrored.Filled.CallReceived, null, Modifier.size(13.dp), tint = L1neColors.Muted)
+                                Icon(if (r.direction == com.livenet.l1ne.data.Direction.OUTGOING) Icons.AutoMirrored.Filled.CallMade else Icons.AutoMirrored.Filled.CallReceived, if (r.direction == com.livenet.l1ne.data.Direction.OUTGOING) "Outgoing" else "Incoming", Modifier.size(13.dp), tint = L1neColors.Muted)
                                 Spacer(Modifier.width(4.dp)); Text(whenText(r.date), color = if (missed) L1neColors.Danger else L1neColors.Text)
                                 if (r.security.isNotEmpty()) { Spacer(Modifier.width(6.dp)); Icon(if (r.security.endsWith("verified")) Icons.Filled.Verified else Icons.Filled.Lock, null, Modifier.size(14.dp), tint = L1neColors.Brand) }
                             }
@@ -239,7 +239,7 @@ fun PresenceDot(state: Int, modifier: Modifier = Modifier.size(10.dp)) {
 @Composable
 private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick)) {
-        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = L1neColors.Surface, modifier = Modifier.size(58.dp)) { Box(contentAlignment = Alignment.Center) { Icon(icon, label, tint = L1neColors.Brand) } }
+        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = L1neColors.Surface, modifier = Modifier.size(58.dp)) { Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = L1neColors.Brand) } }
         Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
     }
 }
@@ -260,7 +260,7 @@ fun VoicemailScreen() {
                     Text(if (list.size > 1) a.titleWithUser else "Voicemail", fontWeight = FontWeight.Medium)
                     Text(if (n > 0) "$n new message${if (n == 1) "" else "s"}" else "No new messages", style = MaterialTheme.typography.bodySmall, color = if (n > 0) L1neColors.Brand else L1neColors.Muted)
                 }
-                CallCircleButton { app.engine.callVoicemail(a.id) }
+                CallCircleButton("voicemail") { app.engine.callVoicemail(a.id) }
             }
             RowDivider()
         }

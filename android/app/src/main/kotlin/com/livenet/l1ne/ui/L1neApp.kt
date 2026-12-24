@@ -1,5 +1,7 @@
 package com.livenet.l1ne.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -129,7 +131,7 @@ private fun MainTabs() {
                 title = { if (tab != Tab.Keypad) Text(tab.label) },
                 navigationIcon = {
                     Box {
-                        IconButton({ menu = true }) { ProfileAvatar(36.dp, app.store.selected?.initials ?: "") }
+                        IconButton({ menu = true }, Modifier.semantics { contentDescription = "Accounts and settings" }) { ProfileAvatar(36.dp, app.store.selected?.initials ?: "") }
                         ProfileMenu(menu, { menu = false }, onAccounts = { menu = false; open(Dest.Accounts) }, onSettings = { menu = false; open(Dest.Settings) })
                     }
                 },

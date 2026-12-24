@@ -27,6 +27,7 @@ struct ConversationsView: View {
     private func rowContent(_ c: Conversation) -> some View {
         HStack(spacing: 12) {
             Circle().fill(c.unread > 0 ? Theme.brand : .clear).frame(width: 10, height: 10)
+                .accessibilityLabel("Unread").accessibilityHidden(c.unread == 0)
             VStack(alignment: .leading, spacing: 3) {
                 AXStack {
                     Text(contacts.displayName(forPeer: c.peer)).font(.headline).foregroundStyle(Theme.text).axLineLimit(1).fixedSize(horizontal: false, vertical: true)

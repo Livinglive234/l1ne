@@ -175,7 +175,7 @@ struct KeypadView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
-            CallCircleButton(action: call)
+            CallCircleButton(name: name, action: call)
         }
         .listRowBackground(Color.clear).listRowSeparatorTint(Theme.border)
         .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
@@ -222,6 +222,7 @@ struct KeypadView: View {
                                 Text(String(c.name.split(separator: " ").prefix(2).compactMap { $0.first }).uppercased())
                                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.brand)
                                     .frame(width: 36, height: 36).background(Theme.brand.opacity(0.14), in: Circle())
+                                    .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(c.name).font(.body.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
                                     Text(c.address).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
@@ -235,7 +236,7 @@ struct KeypadView: View {
                         } label: {
                             Image(systemName: "phone.fill").font(.body).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Theme.brand)
                                 .frame(width: 52, height: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityLabel("Call \(c.name)")
                     }
                     if c.id != list.last?.id { Divider().overlay(Theme.border).padding(.leading, 62) }
                 }

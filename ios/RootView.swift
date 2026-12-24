@@ -187,6 +187,7 @@ struct RecentsView: View {
                                     if let num = numberUnder(r, title: n) { Text(num).font(.subheadline).foregroundStyle(Theme.muted).axLineLimit(1) }
                                     HStack(spacing: 4) {
                                         Image(systemName: r.direction == .outgoing ? "arrow.up.right" : "arrow.down.left").font(.caption2.weight(.semibold))
+                                            .accessibilityLabel(r.direction == .outgoing ? "Outgoing" : "Incoming")
                                         Text(whenText(r.date)).axLineLimit(1)
                                     }
                                     .font(.subheadline).foregroundStyle(Theme.muted)
@@ -195,7 +196,7 @@ struct RecentsView: View {
                                 Spacer(minLength: 8)
                             }
                         }.buttonStyle(.plain)
-                        CallCircleButton { callBack(r) }
+                        CallCircleButton(name: n) { callBack(r) }
                     }
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(Theme.border)
@@ -237,7 +238,7 @@ struct RecentsView: View {
             Circle().fill(Theme.surface)
             if initials.isEmpty { Image(systemName: "person.fill").font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Theme.muted) }
             else { Text(initials).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.brand) }
-        }.frame(width: 48, height: 48)
+        }.frame(width: 48, height: 48).accessibilityHidden(true)         // initials would be read before the name
     }
 
     /// "Today | 12:37 PM", "Yesterday | 9:10 PM", "11/13 | 10:41 AM": the day and the time of every call.
@@ -332,6 +333,7 @@ struct CallScreen: View {
                 }
                 if engine.encryption[c.id] == .zrtp, let z = engine.zrtp[c.id] {             // the code to read out loud, compared with the other person
                     Text("Code: \(z.code)" + (z.verified ? "  ·  verified" : "")).font(.callout.monospaced())
+                        .accessibilityLabel("Code: " + z.code.map(String.init).joined(separator: " ") + (z.verified ? ", verified" : ""))   // letter by letter, to compare
                     if z.cacheMismatch {
                         Text("This is not the same secret as in earlier calls with this person. Read the code to each other; if it differs, hang up.")
                             .font(.caption).multilineTextAlignment(.center).foregroundStyle(Theme.danger)
@@ -516,6 +518,7 @@ struct CallScreen: View {
         }
         .accessibilityShowsLargeContentViewer()                      // long-press shows the label large, as the system's own bars do
         .buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.4)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     // MARK: end / answer

@@ -80,12 +80,12 @@ fun RecentsScreen(open: (Dest) -> Unit) {
                         }
                         numberOf(r)?.let { Text(it, color = L1neColors.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (r.direction == Direction.OUTGOING) Icons.AutoMirrored.Filled.CallMade else Icons.AutoMirrored.Filled.CallReceived, null, Modifier.size(13.dp), tint = L1neColors.Muted)
+                            Icon(if (r.direction == Direction.OUTGOING) Icons.AutoMirrored.Filled.CallMade else Icons.AutoMirrored.Filled.CallReceived, if (r.direction == Direction.OUTGOING) "Outgoing" else "Incoming", Modifier.size(13.dp), tint = L1neColors.Muted)
                             Spacer(Modifier.width(4.dp)); Text(whenText(r.date), color = L1neColors.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         }
                         Text(details(r, accounts), style = MaterialTheme.typography.bodySmall, color = if (missed) L1neColors.Danger.copy(alpha = 0.85f) else L1neColors.Muted)
                     }
-                    CallCircleButton { callBack(app, r) }
+                    CallCircleButton(name) { callBack(app, r) }
                 }
                 RowDivider()
                 }

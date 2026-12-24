@@ -1,5 +1,7 @@
 package com.livenet.l1ne.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -81,7 +83,7 @@ fun ConversationsScreen(open: (Dest) -> Unit) {
                         Text(c.last?.text ?: "", color = L1neColors.Muted, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
                         accountTitle(accounts, c.accountID)?.let { Text("via $it", style = MaterialTheme.typography.labelSmall, color = L1neColors.Muted.copy(alpha = 0.8f)) }
                     }
-                    if (c.unread > 0) Badge(containerColor = L1neColors.Brand) { Text("${c.unread}") }
+                    if (c.unread > 0) Badge(containerColor = L1neColors.Brand) { Text("${c.unread}", Modifier.semantics { contentDescription = "${c.unread} unread" }) }
                 }
                 RowDivider()
                 }

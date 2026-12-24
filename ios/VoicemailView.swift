@@ -22,7 +22,7 @@ struct VoicemailView: View {
                             .font(.footnote).foregroundStyle(n > 0 ? Theme.brand : Theme.muted)
                     }
                     Spacer(minLength: 8)
-                    CallCircleButton { engine.callVoicemail(a.id) }
+                    CallCircleButton(name: "voicemail") { engine.callVoicemail(a.id) }
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(Theme.border)

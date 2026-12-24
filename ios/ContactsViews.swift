@@ -56,6 +56,7 @@ struct ContactsView: View {
                                             .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.brand)
                                             .frame(width: 48, height: 48)
                                             .background(Theme.brand.opacity(0.14), in: Circle())
+                                            .accessibilityHidden(true)
                                             .overlay(alignment: .bottomTrailing) { if let st = engine.presence[c.address.lowercased()], st != .unknown { PresenceBadge(state: st) } }
                                             .axHidden()
                                         VStack(alignment: .leading, spacing: 2) {
@@ -68,7 +69,7 @@ struct ContactsView: View {
                                         Spacer(minLength: 8)
                                     }
                                 }.buttonStyle(.plain)
-                                CallCircleButton {
+                                CallCircleButton(name: c.name) {
                                     if let a = store.dialAccount(c.accountID) {
                                         engine.call(c.address, from: a.id)
                                     }

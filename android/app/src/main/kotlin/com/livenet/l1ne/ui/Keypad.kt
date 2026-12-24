@@ -119,7 +119,7 @@ fun KeypadScreen(open: (Dest) -> Unit, wide: Boolean = false) {
                     val name = app.contacts.nameOrNumber(r.peer)
                     Row(Modifier.fillMaxWidth().clickable { fill(r.peer) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Text(name, fontWeight = FontWeight.Medium, maxLines = 1); Text(r.peer, style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted, maxLines = 1) }
-                        CallCircleButton { callBack(app, r) }
+                        CallCircleButton(name) { callBack(app, r) }
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = L1neColors.Border)
                 }
@@ -128,7 +128,7 @@ fun KeypadScreen(open: (Dest) -> Unit, wide: Boolean = false) {
                 items(matches, key = { it.id }) { c ->
                     Row(Modifier.fillMaxWidth().clickable { fill(c.address) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Text(c.name, fontWeight = FontWeight.Medium, maxLines = 1); Text(c.address, style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted, maxLines = 1) }
-                        CallCircleButton { dial(c.user, accounts.firstOrNull { it.id == c.accountID } ?: account) }
+                        CallCircleButton(c.name) { dial(c.user, accounts.firstOrNull { it.id == c.accountID } ?: account) }
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = L1neColors.Border)
                 }

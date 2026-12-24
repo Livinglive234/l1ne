@@ -1,5 +1,6 @@
 package com.livenet.l1ne.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,7 +43,7 @@ sealed interface Dest {
 
 @Composable
 fun Avatar(size: Dp, initials: String = "", bg: androidx.compose.ui.graphics.Color = L1neColors.Surface) {
-    Box(Modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+    Box(Modifier.clearAndSetSemantics {}.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
         if (initials.isEmpty()) Icon(Icons.Filled.Person, null, Modifier.size(size * 0.5f), tint = L1neColors.Muted)
         else Text(initials, fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.36f).toSp() }, fontWeight = FontWeight.SemiBold, color = L1neColors.Brand)
     }
@@ -53,9 +54,9 @@ fun initialsOf(name: String): String =
 
 /** The round green call button used in Recents, Contacts and Voicemail. */
 @Composable
-fun CallCircleButton(onClick: () -> Unit) {
+fun CallCircleButton(name: String, onClick: () -> Unit) {
     Box(Modifier.size(40.dp).clip(CircleShape).background(L1neColors.Brand.copy(alpha = 0.16f)).border(1.dp, L1neColors.Brand.copy(alpha = 0.5f), CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center) { Icon(Icons.Filled.Call, "Call", Modifier.size(20.dp), tint = L1neColors.Brand) }
+        contentAlignment = Alignment.Center) { Icon(Icons.Filled.Call, "Call $name", Modifier.size(20.dp), tint = L1neColors.Brand) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

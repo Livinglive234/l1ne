@@ -25,7 +25,7 @@ Everything that is not built yet, in rough order. Items marked *(decision)* need
 7. **Accessibility: text sizes.** *First pass done (Dec 2026)*, checked at the largest sizes on an iPhone 12 mini simulator (Dynamic Type AX5) and a 360 dp Android phone at font scale 2.0:
    list rows wrap names, numbers and times instead of cutting them off (on iPhone the avatar steps aside at the accessibility sizes, presence moves next to the name);
    the call screen's labels stay on one line and the end-call button always fits (its text grows to a cap, since the screen cannot scroll); keypad icons keep their size.
-   The account editor, the in-call keypad, the call menu and transfer have been checked too; the whole call screen stops growing at 1.3x (iPhone: xxxLarge). Still to check: iOS 15 and 16, and VoiceOver order.
+   The account editor, the in-call keypad, the call menu and transfer have been checked too; the whole call screen stops growing at 1.3x (iPhone: xxxLarge). VoiceOver and TalkBack names and order checked from the accessibility trees on the main screens and the call screen (not yet listened to on a phone). Still to check: iOS 15 and 16.
 8. **End-to-end encrypted texts** *(decision)* and **group chats** *(decision)*: see the sections below.
 
 **Things that need a real phone or server (the tests cover the logic, not these)**

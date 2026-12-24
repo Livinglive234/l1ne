@@ -2,12 +2,13 @@ import SwiftUI
 
 /// The round green call button used in Recents, Contacts and the contact page.
 struct CallCircleButton: View {
+    var name: String? = nil                 // VoiceOver: whom this calls
     var action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: "phone.fill").font(.body).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Theme.brand)
                 .frame(width: 44, height: 44).background(Theme.surface, in: Circle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).accessibilityLabel(name.map { "Call \($0)" } ?? "Call")
     }
 }
 
@@ -58,7 +59,7 @@ struct ContactDetailView: View {
                 Circle().fill(Theme.brand.opacity(0.14))
                 if initials.isEmpty { Image(systemName: "person.fill").font(.system(size: 44)).foregroundStyle(Theme.muted) }
                 else { Text(initials).font(.system(size: 44, weight: .semibold)).foregroundStyle(Theme.brand) }
-            }.frame(width: 120, height: 120).padding(.top, 24)
+            }.frame(width: 120, height: 120).padding(.top, 24).accessibilityHidden(true)
             Text(person.name).font(.title.weight(.semibold)).foregroundStyle(Theme.text)
             if let st = status { HStack(spacing: 8) { PresenceDot(state: st); Text(st.label).foregroundStyle(Theme.muted) } }
 
@@ -117,8 +118,9 @@ struct ContactDetailView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Image(systemName: r.direction == .outgoing ? "arrow.up.right" : "arrow.down.left").font(.caption2.weight(.semibold))
+                                .accessibilityLabel(r.direction == .outgoing ? "Outgoing" : "Incoming")
                             Text(r.whenText).font(.subheadline)
-                            if r.security?.isEmpty == false { Image(systemName: r.security?.hasSuffix("verified") == true ? "checkmark.seal.fill" : "lock.fill").font(.caption).foregroundStyle(Theme.brand) }
+                            if r.security?.isEmpty == false { Image(systemName: r.security?.hasSuffix("verified") == true ? "checkmark.seal.fill" : "lock.fill").font(.caption).foregroundStyle(Theme.brand).accessibilityHidden(true) }   // the line below says it
                         }
                         .foregroundStyle(r.direction == .missed ? Theme.danger : Theme.text)
                         Text(historyStatus(r)).font(.caption).foregroundStyle(r.direction == .missed ? Theme.danger.opacity(0.85) : Theme.muted)
