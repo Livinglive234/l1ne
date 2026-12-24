@@ -35,6 +35,8 @@ android {
         if (fcm) versionNameSuffix = "-google"
     }
     sourceSets["main"].kotlin.srcDir(if (fcm) "src/fcm/kotlin" else "src/nofcm/kotlin")
+    // PJSIP's camera classes (org.pjsip), which its video code calls from C
+    sourceSets["main"].java.srcDir("../../vendor/pjproject/pjmedia/src/pjmedia-videodev/android")
     // Release signing comes from environment variables (CI fills them from repository secrets); the key is never stored in the repository.
     // Without them, assembleRelease still works but gives an unsigned APK.
     val releaseKeystore = System.getenv("L1NE_KEYSTORE")

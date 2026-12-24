@@ -1,0 +1,14 @@
+diff --git a/pjsip/src/pjsua-lib/pjsua_call.c b/pjsip/src/pjsua-lib/pjsua_call.c
+index 9b8e16d..5d164e5 100644
+--- a/pjsip/src/pjsua-lib/pjsua_call.c
++++ b/pjsip/src/pjsua-lib/pjsua_call.c
+@@ -665,7 +665,8 @@ PJ_DEF(void) pjsua_call_setting_default(pjsua_call_setting *opt)
+     opt->txt_cnt = 1;
+ 
+ #if defined(PJMEDIA_HAS_VIDEO) && (PJMEDIA_HAS_VIDEO != 0)
+-    opt->vid_cnt = 1;
++    /* L1ne patch: a call carries no video unless the app asks for it (upstream offers video on every call) */
++    opt->vid_cnt = 0;
+     opt->req_keyframe_method = PJSUA_VID_REQ_KEYFRAME_SIP_INFO |
+                                PJSUA_VID_REQ_KEYFRAME_RTCP_PLI;
+ #endif

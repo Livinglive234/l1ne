@@ -2,7 +2,7 @@
 # Builds OpenSSL and pjproject (static) for Android into vendor/android/<abi>/. Runs on macOS and Linux; on Windows run it inside WSL (Ubuntu).
 # The SDK comes from $ANDROID_HOME or android/local.properties; the NDK version is pinned in scripts/lib.sh.
 # usage: scripts/build-android-native.sh [arm64-v8a|armeabi-v7a]   (default arm64-v8a; run it once per ABI the app ships)
-# Same feature set as the iOS build: audio only (with the Opus codec), OpenSSL for TLS and DTLS-SRTP, bundled libsrtp for SDES.
+# Same feature set as the iOS build: audio (with the Opus codec) and H.264 video through the phone's codec, OpenSSL for TLS and DTLS-SRTP, bundled libsrtp for SDES.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/lib.sh"
@@ -57,8 +57,8 @@ sedi 's|^#define THIS_FILE       "opensl_dev.c"|&\npj_status_t opensl_to_pj_erro
 EOT
   cat "$ROOT/scripts/pj-config-common.h"; } > "$W/src/pjlib/include/pj/config_site.h"
 ( cd "$W/src"
-  APP_PLATFORM=android-$API TARGET_ABI=$ABI ./configure-android --disable-video --disable-opencore-amr --disable-silk --disable-bcg729 \
-    --disable-libyuv --disable-libwebrtc --with-opus="$OUT/opus" --with-ssl="$OUT/openssl" >"$W/configure.log" 2>&1 || { tail -30 "$W/configure.log"; exit 1; }
+  APP_PLATFORM=android-$API TARGET_ABI=$ABI ./configure-android --disable-opencore-amr --disable-silk --disable-bcg729 \
+    --disable-libwebrtc --with-opus="$OUT/opus" --with-ssl="$OUT/openssl" >"$W/configure.log" 2>&1 || { tail -30 "$W/configure.log"; exit 1; }
   make dep >"$W/dep.log" 2>&1
   make -j"$JOBS" lib >"$W/make.log" 2>&1 || { tail -40 "$W/make.log"; exit 1; } )
 mkdir -p "$OUT/pjsip/lib" "$OUT/pjsip/include"

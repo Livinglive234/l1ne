@@ -15,10 +15,10 @@ if(ANDROID_ABI STREQUAL "armeabi-v7a")
 else()
   set(SFX aarch64-unknown-linux-android)
 endif()
-set(LIBS pjsua pjsip-ua pjsip-simple pjsip pjmedia-codec pjmedia pjmedia-audiodev pjnath pjlib-util
-         srtp resample gsmcodec speex ilbccodec g7221codec pjsdp pj)
+set(LIBS pjsua pjsip-ua pjsip-simple pjsip pjmedia-codec pjmedia-videodev pjmedia pjmedia-audiodev pjnath pjlib-util
+         srtp resample gsmcodec speex ilbccodec g7221codec pjsdp pj yuv)
 set(ARCHIVES "")
 foreach(l ${LIBS})
   list(APPEND ARCHIVES ${P}/lib${l}-${SFX}.a)
 endforeach()
-target_link_libraries(l1nesip -Wl,--start-group ${ARCHIVES} -Wl,--end-group ${V}/openssl/lib/libssl.a ${V}/openssl/lib/libcrypto.a ${V}/opus/lib/libopus.a -Wl,--start-group -lc++_static -lc++abi -Wl,--end-group OpenSLES mediandk log android m atomic)
+target_link_libraries(l1nesip -Wl,--start-group ${ARCHIVES} -Wl,--end-group ${V}/openssl/lib/libssl.a ${V}/openssl/lib/libcrypto.a ${V}/opus/lib/libopus.a -Wl,--start-group -lc++_static -lc++abi -Wl,--end-group OpenSLES mediandk GLESv2 EGL log android m atomic)

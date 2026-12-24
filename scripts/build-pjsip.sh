@@ -36,6 +36,7 @@ build_slice() {
 #include <pj/config_site_sample.h>
 /* CallKit owns the audio session; pjsua must not grab it itself */
 #define PJMEDIA_AUDIO_DEV_HAS_COREAUDIO 1
+#define PJMEDIA_HAS_VID_TOOLBOX_CODEC 1
 EOF
     cat "$ROOT/scripts/pj-config-common.h"; } > "$dir/src/pjlib/include/pj/config_site.h"
 
@@ -43,8 +44,8 @@ EOF
   echo "==> $name: configure"
   ( cd "$dir/src"
     DEVPATH="$dev" IPHONESDK="$sdk" ARCH="-arch arm64" MIN_IOS="$minflag=$MIN_IOS" \
-      ./configure-iphone --disable-video --disable-opencore-amr --disable-silk --disable-bcg729 \
-        --disable-libyuv --disable-libwebrtc --with-opus="$ROOT/vendor/opus/$name" --disable-darwin-ssl \
+      ./configure-iphone --disable-opencore-amr --disable-silk --disable-bcg729 \
+        --disable-libwebrtc --with-opus="$ROOT/vendor/opus/$name" --disable-darwin-ssl \
         --with-ssl="$ROOT/vendor/openssl/$name" >"$dir/configure.log" 2>&1 \
       || { tail -30 "$dir/configure.log"; exit 1; }
     echo "==> $name: make"
