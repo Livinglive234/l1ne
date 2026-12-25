@@ -19,6 +19,7 @@ final class SIPEngine: ObservableObject {
         var accountID: UUID?
         var address = ""              // user@domain of the other side
         var waiting = false           // an outgoing call that has been placed and not answered yet: dialling or ringing
+        var video = false
     }
 
     enum CallSecurity { case srtp, dtls, zrtp, none, unknown }
@@ -354,10 +355,13 @@ final class SIPEngine: ObservableObject {
             ac.turn_cfg.turn_auth_cred.data.static_cred.data = cs.make(AccountStore.shared.turnSecret(account.id))
         }
 
+        let video = account.videoEnabled && account.media != .zrtp && AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+        l1ne_video_account_config(&ac, video ? 1 : 0)
         var accID: pjsua_acc_id = -1
         let status = pjsua_acc_add(&ac, 1, &accID)
         if status != 0 { registration[account.id] = "Could not add account: \(Self.errorText(status))"; return }
         pjAccounts[account.id] = accID
+        l1ne_video_set_account(accID, video ? 1 : 0)
         accountForPJ[accID] = account.id
         l1ne_zrtp_set_account_mode(accID, account.media == .zrtp ? (account.mediaMandatory ? 2 : 1) : 0)
         let zrtp = account.media == .zrtp
@@ -560,6 +564,7 @@ final class SIPEngine: ObservableObject {
         var setting = pjsua_call_setting()
         pjsua_call_setting_default(&setting)
         setting.txt_cnt = 0                       // audio only: no real-time-text stream in the offer
+        l1ne_video_call_setting(acc, &setting)
         holdOthers()                              // a new call puts the active one on hold
         let st = pjsua_call_make_call(acc, &u, &setting, nil, nil, &callID)
         let ok = st == 0
@@ -587,7 +592,7 @@ final class SIPEngine: ObservableObject {
         configureAudioSession()
         holdOthers(except: id)
         currentCallID = id
-        pjsua_call_answer(id, 200, nil, nil)
+        l1ne_video_answer(id, 200, autoAnswered[id] == nil ? 1 : 0)
     }
 
     /// Puts every connected call on hold, except `id` (none excepted for a call that does not exist yet).
@@ -877,6 +882,7 @@ final class SIPEngine: ObservableObject {
             }
             if let rec = recorders.removeValue(forKey: call) { pjsua_recorder_destroy(rec) }
             recording.remove(call); held.remove(call)
+            l1ne_video_call_ended(call)
             _ = l1ne_call_gone(Int32(call)); syncConference()              // a member left: the others carry on, and with one left it is no longer a conference
             calls.removeAll { $0.id == call }
             syncMuted()
@@ -892,6 +898,8 @@ final class SIPEngine: ObservableObject {
         let connected = ci.state == PJSIP_INV_STATE_CONFIRMED
         let old = calls.first { $0.id == call }
         let remote = str(ci.remote_info)
+        var remoteWindow: Int32 = -1, ownWindow: Int32 = -1
+        let hasVideo = l1ne_video_windows(call, &remoteWindow, &ownWindow) != 0
         let entry = CallInfo(
             id: call,
             remote: Self.callerName(from: remote),
@@ -901,7 +909,8 @@ final class SIPEngine: ObservableObject {
             since: connected ? (old?.since ?? Date()) : nil,
             accountID: accountForPJ[ci.acc_id],
             address: VCard.sipAddress(Self.uriPart(remote)) ?? "",
-            waiting: ci.state == PJSIP_INV_STATE_CALLING || ci.state == PJSIP_INV_STATE_EARLY)
+            waiting: ci.state == PJSIP_INV_STATE_CALLING || ci.state == PJSIP_INV_STATE_EARLY,
+            video: hasVideo)
         if let i = calls.firstIndex(where: { $0.id == call }) { if calls[i] != entry { calls[i] = entry } } else { calls.append(entry) }      // no redraw when nothing changed
         if currentCallID == nil || !calls.contains(where: { $0.id == currentCallID }) { currentCallID = call }
         if connected { startStats(); CallKitManager.shared.reportConnected(call, outgoing: !(entry.incoming)) }
@@ -966,8 +975,15 @@ final class SIPEngine: ObservableObject {
         // Early media (audio the other side sends before it answers) only plays if you allow it. That only exists on calls we
         // placed: when we answer an incoming call, pjsua starts the media while the call still reads "early".
         if ci.role == PJSIP_ROLE_UAC && ci.state == PJSIP_INV_STATE_EARLY && !AppSettings.shared.acceptEarlyMedia { return }
+        refreshVideo(call)
         l1ne_media_up(call)                                                                  // speaker, microphone (unless muted) and, for a merged call, the other members
         if ci.state == PJSIP_INV_STATE_CONFIRMED && AppSettings.shared.autoRecord { startRecording(call) }
+    }
+
+    private func refreshVideo(_ call: pjsua_call_id) {
+        guard let i = calls.firstIndex(where: { $0.id == call }) else { return }
+        var remote: Int32 = -1, preview: Int32 = -1
+        calls[i].video = l1ne_video_windows(call, &remote, &preview) != 0
     }
 
     private func configureAudioSession() {

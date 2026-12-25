@@ -36,24 +36,7 @@ pj_status_t l1ne_video_answer(int call, unsigned code, int by_hand) {
     return pjsua_call_answer2(call, &cs, code, NULL, NULL);
 }
 
-/* The camera's own picture: the video window that no call shows as the other side's. (pjsua_vid_preview_get_win() only finds previews started by
- * hand, and starting one here would mean the camera staying on until somebody stops it.) */
-static int preview_window(void) {
-    pjsua_vid_win_id w[PJSUA_MAX_VID_WINS]; unsigned n = PJSUA_MAX_VID_WINS;
-    pjsua_call_id calls[PJSUA_MAX_CALLS]; unsigned nc = PJSUA_MAX_CALLS;
-    if (pjsua_vid_enum_wins(w, &n) != PJ_SUCCESS || pjsua_enum_calls(calls, &nc) != PJ_SUCCESS) return -1;
-    for (unsigned i = 0; i < n; i++) {
-        int shows_a_call = 0;
-        for (unsigned c = 0; c < nc && !shows_a_call; c++) {
-            pjsua_call_info ci;
-            if (pjsua_call_get_info(calls[c], &ci) != PJ_SUCCESS) continue;
-            for (unsigned m = 0; m < ci.media_cnt; m++)
-                if (ci.media[m].type == PJMEDIA_TYPE_VIDEO && ci.media[m].stream.vid.win_in == w[i]) shows_a_call = 1;
-        }
-        if (!shows_a_call) return w[i];
-    }
-    return -1;
-}
+static int g_preview = -1;      /* the camera whose preview is running */
 
 int l1ne_video_windows(int call, int *remote_wid, int *preview_wid) {
     pjsua_call_info ci;
@@ -62,8 +45,43 @@ int l1ne_video_windows(int call, int *remote_wid, int *preview_wid) {
     for (unsigned i = 0; i < ci.media_cnt; i++) {
         if (ci.media[i].type != PJMEDIA_TYPE_VIDEO || ci.media[i].status != PJSUA_CALL_MEDIA_ACTIVE || ci.media[i].dir == PJMEDIA_DIR_NONE) continue;
         *remote_wid = ci.media[i].stream.vid.win_in;
-        if (ci.media[i].dir & PJMEDIA_DIR_ENCODING) *preview_wid = preview_window();
+        if ((ci.media[i].dir & PJMEDIA_DIR_ENCODING) && g_preview >= 0) *preview_wid = pjsua_vid_preview_get_win(g_preview);
         return 1;
     }
     return 0;
+}
+
+int l1ne_video_preview(int call) {
+    pjsua_call_info ci;
+    if (!l1ne_call_live(call) || pjsua_call_get_info(call, &ci) != PJ_SUCCESS) return -1;
+    for (unsigned i = 0; i < ci.media_cnt; i++) {
+        if (ci.media[i].type != PJMEDIA_TYPE_VIDEO || ci.media[i].status != PJSUA_CALL_MEDIA_ACTIVE || !(ci.media[i].dir & PJMEDIA_DIR_ENCODING)) continue;
+        if (g_preview < 0) {
+            int dev = ci.media[i].stream.vid.cap_dev;
+            pjsua_vid_preview_param p;
+            pjsua_vid_preview_param_default(&p);
+            p.show = PJ_FALSE;
+            if (pjsua_vid_preview_start(dev, &p) != PJ_SUCCESS) return -1;
+            g_preview = dev;
+        }
+        return pjsua_vid_preview_get_win(g_preview);
+    }
+    return -1;
+}
+
+void l1ne_video_call_ended(int call) {
+    pjsua_call_id ids[PJSUA_MAX_CALLS]; unsigned n = PJSUA_MAX_CALLS;
+    if (g_preview < 0 || pjsua_enum_calls(ids, &n) != PJ_SUCCESS) return;
+    for (unsigned i = 0; i < n; i++) {
+        int rw, pw;
+        if (ids[i] != call && l1ne_video_windows(ids[i], &rw, &pw)) return;
+    }
+    pjsua_vid_preview_stop(g_preview);
+    g_preview = -1;
+}
+
+void *l1ne_video_view(int wid) {
+    pjsua_vid_win_info wi;
+    if (wid < 0 || pjsua_vid_win_get_info(wid, &wi) != PJ_SUCCESS) return NULL;
+    return wi.hwnd.info.window;
 }

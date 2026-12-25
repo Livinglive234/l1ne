@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 /// New account: the short form (username, password, domain, display name, transport, advanced). Existing account:
 /// "Manage account" with everything.
@@ -214,6 +215,17 @@ struct AccountEditor: View {
                      ? "SRTP sends its keys inside the call setup, so it only works over TLS. With UDP or TCP choose DTLS-SRTP or None."
                      : "SRTP sends its keys inside the call setup, so it needs TLS. DTLS-SRTP and ZRTP agree keys in the media path, so they also work over UDP and TCP. ZRTP needs no certificates: you compare a four-character code with the other person (or two words, with the last switch). \"Prefer the strongest algorithms\" uses X448, SHA-512 and AES-256 when the other side has them; calls are just as private without it.")
                     .foregroundStyle(account.media == .srtpSDES && account.transport != .tls ? Theme.danger : Theme.muted)
+            }
+            .listRowBackground(Theme.surface)
+
+            Section {
+                Toggle("Video calls", isOn: Binding(get: { account.videoEnabled && account.media != .zrtp }, set: { on in
+                    account.videoEnabled = on
+                    if on { AVCaptureDevice.requestAccess(for: .video) { ok in if !ok { Task { @MainActor in account.videoEnabled = false } } } } }))
+                    .disabled(account.media == .zrtp)
+            } header: { Text("Video") } footer: {
+                Text(account.media == .zrtp ? "ZRTP protects only the sound of a call, so video is not offered on this account."
+                     : "Calls can show video when the other side has it too. A call answered automatically never turns your camera on. If camera access is refused, turn it on in the iPhone's Settings.")
             }
             .listRowBackground(Theme.surface)
 

@@ -42,6 +42,7 @@ struct Account: Codable, Identifiable, Equatable {
     var zrtpStrongest = false         // ZRTP only: prefer X448, SHA-512 and AES-256 when the other side has them (X25519, SHA-256 and AES-128 otherwise)
     var zrtpWords = false             // ZRTP only: show the verification code as two words instead of four characters, when the other side supports it
     var zrtpAllowClear = false        // ZRTP only: let the other side switch a call to unencrypted (GoClear); off unless asked for, never with required encryption
+    var videoEnabled = false          // video on calls; never for ZRTP accounts (ZRTP protects the audio only)
     var autoAnswerMic = false         // the microphone is on when such a call is answered; off, the caller is heard but cannot hear back
     var autoAnswerFrom = ""           // only these callers (extensions or numbers, separated by commas); empty = any caller whose call asks for it
     var iceEnabled = false
@@ -164,12 +165,13 @@ struct Account: Codable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id, label, displayName, domain, port, transport, registrarURI, outboundProxy, expires, enabled, media, mediaMandatory
         case username, authUser, contactsURL, pushMode, pushRelay, pushId, dialStripPrefix, dialAddPrefix, outboundPrefix, intlPrefix, formatWithPrefix, plusTo00
-        case voicemailURI, mwiEnabled, iceEnabled, turnEnabled, stunServer, turnUser, autoAnswer, autoAnswerMic, autoAnswerFrom, zrtpAllowClear, zrtpStrongest, zrtpWords
+        case voicemailURI, mwiEnabled, iceEnabled, turnEnabled, stunServer, turnUser, autoAnswer, autoAnswerMic, autoAnswerFrom, zrtpAllowClear, zrtpStrongest, zrtpWords, videoEnabled
     }
 
     /// Older saved accounts have fewer fields; every missing one takes its default.
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
+        videoEnabled = try c.decodeIfPresent(Bool.self, forKey: .videoEnabled) ?? false
         let def = Account()
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? def.id
         label = try c.decodeIfPresent(String.self, forKey: .label) ?? def.label

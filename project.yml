@@ -58,7 +58,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSMicrophoneUsageDescription: L1ne needs the microphone for calls.
-        INFOPLIST_KEY_NSCameraUsageDescription: L1ne uses the camera only to scan a setup QR code.
+        INFOPLIST_KEY_NSCameraUsageDescription: L1ne uses the camera for video calls and to scan a setup QR code.
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

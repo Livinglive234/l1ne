@@ -22,6 +22,14 @@ pj_status_t l1ne_video_answer(int call, unsigned code, int by_hand);
 /* 1 when the call has video now; fills the window of the other side's picture and of the own camera's preview (-1 when there is none). */
 int l1ne_video_windows(int call, int *remote_wid, int *preview_wid);
 
+/* The own camera's picture. PJSIP feeds it only once it is started, so the call screen asks here; returns its window, or -1 when this call sends no video.
+ * l1ne_video_call_ended() stops it again, so the camera does not stay on after the call. */
+int l1ne_video_preview(int call);
+void l1ne_video_call_ended(int call);
+
+/* The platform view of a video window (iOS: the UIView to put on screen), or NULL. */
+void *l1ne_video_view(int wid);
+
 #ifdef __cplusplus
 }
 #endif

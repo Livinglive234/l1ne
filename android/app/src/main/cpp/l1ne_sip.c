@@ -201,6 +201,7 @@ JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nAnswer(JNIEnv *e, jclas
 
 JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nVideoSize(JNIEnv *e, jclass c, jint call, jboolean preview) {
     (void)e; (void)c; reg_thread(); int rw, pw; pjsua_vid_win_info wi;
+    if (preview) l1ne_video_preview(call);
     if (!l1ne_video_windows(call, &rw, &pw)) return 0;
     int wid = preview ? pw : rw;
     if (wid < 0 || pjsua_vid_win_get_info(wid, &wi) != PJ_SUCCESS) return 0;
@@ -210,6 +211,7 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nVideoSize(JNIEnv *e, jc
 /* Puts the other side's picture (preview 0) or the own camera's (preview 1) of a video call on `surface`. The renderer keeps the window it is given. */
 JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nVideoSurface(JNIEnv *env, jclass c, jint call, jboolean preview, jobject surface) {
     (void)c; reg_thread(); int rw, pw;
+    if (preview) l1ne_video_preview(call);
     if (!l1ne_video_windows(call, &rw, &pw)) return JNI_FALSE;
     int wid = preview ? pw : rw; if (wid < 0) return JNI_FALSE;
     ANativeWindow *w = surface ? ANativeWindow_fromSurface(env, surface) : NULL;
@@ -233,7 +235,7 @@ JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nConfSet(JNIEnv *env, jc
     l1ne_conf_set(v, (int)n); l1ne_conf_apply();
 }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nConfApply(JNIEnv *e, jclass c) { (void)e; (void)c; reg_thread(); l1ne_conf_apply(); }
-JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nCallGone(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); return l1ne_call_gone(call) ? JNI_TRUE : JNI_FALSE; }
+JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nCallGone(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); l1ne_video_call_ended(call); return l1ne_call_gone(call) ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT jintArray JNICALL Java_com_livenet_l1ne_sip_Native_nConfMembers(JNIEnv *env, jclass c) {
     (void)c; int m[L1NE_CONF_MAX]; int n = l1ne_conf_members(m); jintArray out = (*env)->NewIntArray(env, n); if (n > 0) (*env)->SetIntArrayRegion(env, out, 0, n, (const jint *)m); return out;
 }

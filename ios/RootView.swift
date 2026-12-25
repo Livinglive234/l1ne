@@ -377,7 +377,23 @@ struct CallScreen: View {
                 .padding(.bottom, 34)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(CallColors.bg(gray).ignoresSafeArea())
+        .background {
+            ZStack {
+                CallColors.bg(gray)
+                if c.video && c.connected {
+                    VideoWindow(call: c.id, preview: false).id("remote-\(c.id)")
+                    Color.black.opacity(0.25)          // keeps the name and buttons readable over a bright picture
+                }
+            }.ignoresSafeArea()
+        }
+        .overlay(alignment: .topTrailing) {
+            if c.video && c.connected && !engine.held.contains(c.id) {
+                VideoWindow(call: c.id, preview: true).id("own-\(c.id)")
+                    .frame(width: 90, height: 120).clipShape(RoundedRectangle(cornerRadius: 12))
+                    .padding(.trailing, 16).padding(.top, 52)
+                    .accessibilityLabel("Your camera")
+            }
+        }
         .fullScreenCover(isPresented: $showKeypad) { DTMFScreen(call: c.id).environmentObject(engine).preferredColorScheme(.dark) }
         .sheet(isPresented: $showTransfer) { TransferSheet(call: c).environmentObject(engine).environmentObject(store).environmentObject(ContactsStore.shared) }
         .sheet(isPresented: $showCalls) { CallsListSheet().environmentObject(engine) }
