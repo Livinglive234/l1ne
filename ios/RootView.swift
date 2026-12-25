@@ -354,7 +354,7 @@ struct CallScreen: View {
                         Group {
                             videoButton("mic.slash.fill", "Mute", on: engine.muted.contains(c.id)) { engine.toggleMute(c.id) }
                             videoAudioButton()
-                            videoButton(engine.cameraOff.contains(c.id) ? "video.slash.fill" : "video.fill", engine.cameraOff.contains(c.id) ? "Turn camera on" : "Turn camera off", on: engine.cameraOff.contains(c.id)) { engine.toggleCamera(c.id) }
+                            videoButton(engine.cameraOff.contains(c.id) ? "video.slash.fill" : "video.fill", engine.cameraOff.contains(c.id) ? "Turn camera on" : "Turn camera off", on: !engine.cameraOff.contains(c.id)) { engine.toggleCamera(c.id) }
                             videoButton("plus", "Add call") { router.callMinimized = true; router.tab = .keypad }
                             videoButton(engine.held.contains(c.id) ? "play.fill" : "pause.fill", engine.held.contains(c.id) ? "Resume" : "Hold", on: engine.held.contains(c.id)) { engine.toggleHold(c.id) }
                             videoButton("ellipsis", "More") { showMore = true }

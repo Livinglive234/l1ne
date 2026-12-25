@@ -171,7 +171,7 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
                         Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                             VideoBtn(Icons.Filled.MicOff, "mute", call.id in muted) { engine.toggleMute(call.id) }
                             VideoBtn(if (routes.active == android.telecom.CallAudioState.ROUTE_BLUETOOTH) Icons.Filled.Bluetooth else Icons.AutoMirrored.Filled.VolumeUp, "speaker", speaker) { if (routes.bluetooth || routes.headset) routeMenu = true else engine.setSpeaker(!speaker) }
-                            VideoBtn(if (call.id in camOff) Icons.Filled.VideocamOff else Icons.Filled.Videocam, if (call.id in camOff) "Turn camera on" else "Turn camera off", call.id in camOff) { engine.toggleCamera(call.id) }
+                            VideoBtn(if (call.id in camOff) Icons.Filled.VideocamOff else Icons.Filled.Videocam, if (call.id in camOff) "Turn camera on" else "Turn camera off", call.id !in camOff) { engine.toggleCamera(call.id) }
                             VideoBtn(Icons.Filled.Add, "add call", false) { app.pendingDial.value = ""; setMinimized(true) }
                             VideoBtn(if (call.id in held) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (call.id in held) "resume" else "hold", call.id in held) { engine.toggleHold(call.id) }
                             VideoBtn(Icons.Filled.MoreHoriz, "more", false) { more = true }
