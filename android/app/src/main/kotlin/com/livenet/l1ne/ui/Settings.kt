@@ -382,7 +382,7 @@ fun AccountEditorScreen(id: String?, onSubmit: ((Account, String) -> Unit)? = nu
                 Card { SwitchRow("Video calls", a.videoEnabled && a.media != Media.ZRTP, enabled = a.media != Media.ZRTP) { on ->
                     if (on && videoCtx.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) askCamera.launch(android.Manifest.permission.CAMERA) else a = a.copy(videoEnabled = on) } }
                 FooterText(if (a.media == Media.ZRTP) "Not available with ZRTP yet: it protects the audio only, and video would be sent unprotected."
-                    else "Calls you place and answer send your camera's picture and show the other side's, when both ends have video. A call answered automatically never turns the camera on.")
+                    else "Start a video call with the video button on a person's page; other calls you place are voice only. A call you answer has video when the caller offers it. A call answered automatically never turns the camera on.")
                 SectionHeader("Auto answer")
                 Card {
                     SwitchRow("Answer intercom calls automatically", a.autoAnswer) { if (it) confirmAuto = "on" else a = a.copy(autoAnswer = false, autoAnswerMic = false) }

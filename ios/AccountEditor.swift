@@ -225,7 +225,7 @@ struct AccountEditor: View {
                     .disabled(account.media == .zrtp)
             } header: { Text("Video") } footer: {
                 Text(account.media == .zrtp ? "ZRTP protects only the sound of a call, so video is not offered on this account."
-                     : "Calls can show video when the other side has it too. A call answered automatically never turns your camera on. If camera access is refused, turn it on in the iPhone's Settings.")
+                     : "Start a video call with the video button on a person's page; other calls you place are voice only. A call you answer has video when the caller offers it. A call answered automatically never turns your camera on. If camera access is refused, turn it on in the iPhone's Settings.")
             }
             .listRowBackground(Theme.surface)
 
