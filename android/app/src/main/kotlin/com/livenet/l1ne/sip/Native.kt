@@ -16,7 +16,7 @@ object Native {
                                         secureSig: Boolean, expires: Int, mwi: Boolean, ipv6: Boolean,
                                         stun: String, ice: Boolean, turn: Boolean, turnUser: String, turnPass: String, video: Boolean): Int
     @JvmStatic external fun nDelAccount(acc: Int)
-    @JvmStatic external fun nCall(acc: Int, uri: String): Int
+    @JvmStatic external fun nCall(acc: Int, uri: String, video: Boolean): Int
     @JvmStatic external fun nAnswer(call: Int, code: Int, byHand: Boolean)
     @JvmStatic external fun nVideoSurface(call: Int, preview: Boolean, surface: android.view.Surface?): Boolean
     @JvmStatic external fun nVideoSize(call: Int, preview: Boolean): Int      // width shl 16 or height, 0 when not known

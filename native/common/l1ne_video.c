@@ -24,7 +24,7 @@ void l1ne_video_account_config(pjsua_acc_config *ac, int on) {
 
 void l1ne_video_set_account(int acc, int on) { if (acc >= 0 && acc < PJSUA_MAX_ACC) g_on[acc] = on ? 1 : 0; }
 
-void l1ne_video_call_setting(int acc, pjsua_call_setting *cs) { cs->vid_cnt = on_for(acc) ? 1 : 0; }
+void l1ne_video_call_setting(int acc, pjsua_call_setting *cs, int video) { cs->vid_cnt = video && on_for(acc) ? 1 : 0; }
 
 pj_status_t l1ne_video_answer(int call, unsigned code, int by_hand) {
     pjsua_call_info ci;

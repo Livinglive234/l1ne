@@ -62,7 +62,7 @@ class WireTest {
     }
     private fun register(a: Account) { main { engine.register(a) } }
     private fun status(a: Account) = engine.registration.value[a.id].orEmpty()
-    private fun dial(a: Account, number: String) { var ok = false; main { ok = engine.call(number, a) }; assertTrue(ok, "the engine refused to place the call to $number") }
+    private fun dial(a: Account, number: String, video: Boolean = false) { var ok = false; main { ok = engine.call(number, a, video = video) }; assertTrue(ok, "the engine refused to place the call to $number") }
     private fun registered(a: Account): Account { register(a); waitFor("register ${a.username}") { status(a) == "Registered" }; return a }
     private fun onlyCall() = engine.calls.value.singleOrNull()
 
@@ -107,7 +107,7 @@ class WireTest {
     }
     // ---------------- video ----------------
     @Test fun aVideoCallOffersVideoAndShowsAPicture() {
-        val a = registered(account("7100") { it.copy(videoEnabled = true) }); dial(a, "1011")
+        val a = registered(account("7100") { it.copy(videoEnabled = true) }); dial(a, "1011", video = true)
         waitFor("answered with video") { onlyCall()?.let { it.active && it.video } == true }
         assertTrue(serverSaw("m=video")); waitServer("VIDEO first packet", 20)
         waitFor("a picture size", 20) { com.livenet.l1ne.sip.Native.nVideoSize(onlyCall()!!.id, false) != 0 }
@@ -120,8 +120,12 @@ class WireTest {
         val a = registered(account("7100")); dial(a, "1011"); waitFor("answered") { onlyCall()?.active == true }
         assertFalse(serverSaw("m=video")); assertFalse(onlyCall()!!.video)
     }
+    @Test fun anOrdinaryCallIsVoiceOnlyEvenWithVideoOn() {
+        val a = registered(account("7100") { it.copy(videoEnabled = true) }); dial(a, "1011"); waitFor("answered") { onlyCall()?.active == true }
+        assertFalse(serverSaw("m=video")); assertFalse(onlyCall()!!.video)
+    }
     @Test fun aZrtpAccountDoesNotOfferVideo() {
-        val a = registered(account("7100", media = Media.ZRTP) { it.copy(videoEnabled = true) }); dial(a, "1011"); waitFor("answered") { onlyCall()?.active == true }
+        val a = registered(account("7100", media = Media.ZRTP) { it.copy(videoEnabled = true) }); dial(a, "1011", video = true); waitFor("answered") { onlyCall()?.active == true }
         assertFalse(serverSaw("m=video"))
     }
     @Test fun aBusyNumberEndsTheCall() { val a = registered(account("7100")); dial(a, "1002"); waitServer("486 Busy"); waitFor("call gone") { engine.calls.value.isEmpty() } }

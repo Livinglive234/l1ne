@@ -135,7 +135,7 @@ final class SIPEngine: ObservableObject {
     private var statsTask: Task<Void, Never>?
     // Calls that were still ringing when the network changed are redialled once: the request they were waiting on went out
     // over the old connection, which is gone after the switch.
-    private var outgoingTargets: [Int32: (number: String, account: UUID, attempt: Int)] = [:]
+    private var outgoingTargets: [Int32: (number: String, account: UUID, attempt: Int, video: Bool)] = [:]
     private var userEnded: Set<Int32> = []
     private var unansweredAtNetworkChange: Set<Int32> = []
 
@@ -552,7 +552,7 @@ final class SIPEngine: ObservableObject {
     // MARK: calls
 
     @discardableResult
-    func call(_ number: String, from account: UUID, attempt: Int = 0) -> Bool {
+    func call(_ number: String, from account: UUID, attempt: Int = 0, video: Bool = false) -> Bool {
         guard let acc = pjAccounts[account], let a = AccountStore.shared.account(account) else { return false }
         let digits = number.trimmingCharacters(in: .whitespaces)
         guard !digits.isEmpty else { return false }
@@ -564,13 +564,13 @@ final class SIPEngine: ObservableObject {
         var setting = pjsua_call_setting()
         pjsua_call_setting_default(&setting)
         setting.txt_cnt = 0                       // audio only: no real-time-text stream in the offer
-        l1ne_video_call_setting(acc, &setting)
+        l1ne_video_call_setting(acc, &setting, video ? 1 : 0)
         holdOthers()                              // a new call puts the active one on hold
         let st = pjsua_call_make_call(acc, &u, &setting, nil, nil, &callID)
         let ok = st == 0
         if ok {
             currentCallID = callID
-            outgoingTargets[callID] = (number, account, attempt)
+            outgoingTargets[callID] = (number, account, attempt, video)
             let bare = VCard.sipAddress(uri) ?? digits
             CallKitManager.shared.reportOutgoing(callID, name: Self.callerName(from: uri), address: bare)
         }
@@ -868,7 +868,7 @@ final class SIPEngine: ObservableObject {
             if outgoing, secs == 0, !byYou, networkCut, let t = target, t.attempt == 0 {
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(nanoseconds: 1_500_000_000)           // let the registration move to the new network
-                    self?.call(t.number, from: t.account, attempt: 1)
+                    self?.call(t.number, from: t.account, attempt: 1, video: t.video)
                 }
             } else {
             CallLogStore.shared.add(CallRecord(

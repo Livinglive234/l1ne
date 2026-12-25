@@ -189,6 +189,7 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
             status?.let { Row(verticalAlignment = Alignment.CenterVertically) { PresenceDot(it); Spacer(Modifier.width(8.dp)); Text(presenceLabel(it), color = L1neColors.Muted) } }
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 Action(Icons.Filled.Call, "call") { app.engine.call(p.address, account) }
+                if (account != null && account.videoEnabled && account.media != com.livenet.l1ne.core.Media.ZRTP) Action(Icons.Filled.Videocam, "video") { app.engine.call(p.address, account, video = true) }
                 Action(if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder, "favorite") { app.contacts.setFavorite(p.address, p.name, p.accountID, !favorite) }
                 if (p.address.contains("@")) Action(Icons.AutoMirrored.Filled.Message, "message") { account?.let { open(Dest.Thread(it.id, p.address)) } }
             }

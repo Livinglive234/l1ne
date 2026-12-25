@@ -59,7 +59,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
     private val userEnded = HashSet<Int>()
     // A call still ringing when the network changes is redialled once: the request it was waiting on went out over the old
     // connection, which is gone after the switch, so the PBX's answer could never reach us.
-    internal class Redial(val number: String?, val uri: String?, val accountId: String, val attempt: Int)
+    internal class Redial(val number: String?, val uri: String?, val accountId: String, val attempt: Int, val video: Boolean = false)
     internal val outgoingTargets = HashMap<Int, Redial>()
     private val unansweredAtChange = HashSet<Int>()
     @Volatile internal var lastNetworkEvent = 0L
@@ -230,19 +230,19 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
         main.postDelayed({
             val acc = store.account(t.accountId) ?: return@postDelayed
             val ready = _registration.value[acc.id] == "Registered" && pjAcc[acc.id] != null
-            val ok = ready && (if (t.uri != null) callUri(t.uri, acc, 1) else call(t.number!!, acc, 1))
+            val ok = ready && (if (t.uri != null) callUri(t.uri, acc, 1) else call(t.number!!, acc, 1, t.video))
             if (!ok && tries < 8) redialLater(t, tries + 1)
         }, if (tries == 0) 1500L else 1000L)
     }
 
-    fun call(number: String, from: Account? = null, attempt: Int = 0): Boolean {
+    fun call(number: String, from: Account? = null, attempt: Int = 0, video: Boolean = false): Boolean {
         start()
         val a = from ?: store.accounts.value.firstOrNull { _registration.value[it.id] == "Registered" } ?: store.accounts.value.firstOrNull() ?: return false
         val pj = pjAcc[a.id] ?: return false
         val full = number.contains("@")
-        val id = Native.nCall(pj, a.dialUri(number))
+        val id = Native.nCall(pj, a.dialUri(number), video)
         if (id < 0) return false
-        return placed(id, if (full) "sip:$number" else "sip:$number@${a.domain}", Redial(number, null, a.id, attempt), a.id, number, "$number@${a.domain}")
+        return placed(id, if (full) "sip:$number" else "sip:$number@${a.domain}", Redial(number, null, a.id, attempt, video), a.id, number, "$number@${a.domain}")
     }
 
     /** Shows a call that was just placed, remembers how to redial it, and tells Telecom and the background service. */
@@ -257,7 +257,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
     /** Dials a full sip: address (the voicemail target) */
     fun callUri(uri: String, from: Account, attempt: Int = 0): Boolean {
         start(); val pj = pjAcc[from.id] ?: return false
-        val id = Native.nCall(pj, uri); if (id < 0) return false
+        val id = Native.nCall(pj, uri, false); if (id < 0) return false
         return placed(id, uri, Redial(null, uri, from.id, attempt), from.id, uri.removePrefix("sip:").substringBefore('@'), uri.removePrefix("sip:"))
     }
     /** [byHand] is false for a call answered automatically, which never turns the camera on. */

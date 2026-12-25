@@ -13,8 +13,8 @@ void l1ne_video_account_config(pjsua_acc_config *ac, int on);
 /* After it is added (l1ne_video_account_config's switch, now under its id). */
 void l1ne_video_set_account(int acc, int on);
 
-/* For a call this phone places. */
-void l1ne_video_call_setting(int acc, pjsua_call_setting *cs);
+/* For a call this phone places: `video` is 1 when the user asked for a video call; an ordinary call is voice only. */
+void l1ne_video_call_setting(int acc, pjsua_call_setting *cs, int video);
 
 /* Answers `call` with `code`. `by_hand` is 0 for a call answered automatically (an intercom): the camera is never turned on by itself. */
 pj_status_t l1ne_video_answer(int call, unsigned code, int by_hand);

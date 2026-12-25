@@ -65,6 +65,7 @@ struct ContactDetailView: View {
 
             HStack(spacing: 28) {
                 action("phone.fill", "call") { if let a = account { engine.call(person.address, from: a.id) } }
+                if let a = account, a.videoEnabled, a.media != .zrtp { action("video.fill", "video") { engine.call(person.address, from: a.id, video: true) } }
                 if person.address.contains("@") { action(favorite ? "star.fill" : "star", "favorite") { contacts.setFavorite(address: person.address, name: person.name, account: person.accountID, !favorite) } }
                 if person.address.contains("@") {
                     action("message.fill", "message") {
