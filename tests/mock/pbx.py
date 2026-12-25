@@ -24,7 +24,7 @@ A tiny HTTP control port lets a test see and steer it:
   /relay/v1/...                  a push relay as relay/l1ne_relay.py answers (register, update, delete, wake; every call is logged as "RELAY ..."); GET /relay-forget makes it lose every record
   GET /dns?ip=10.0.2.2           the address the DNS server answers for pbx.mock-srv.test and mock-a.test
   GET /peer-goclear              make the ZRTP peer (port 40000) ask to switch its call to unencrypted (GoClear)
-  GET /invite?user=7100          ring the registered phone (an incoming call); add &autoanswer=1 for an intercom call that asks to be answered by itself
+  GET /invite?user=7100          (add &video=1 to offer video) ring the registered phone (an incoming call); add &autoanswer=1 for an intercom call that asks to be answered by itself
   GET /text?user=7100&text=hi    send the registered phone a text message
 
   DNS        UDP, on --dns-port (5354): SRV records for mock-srv.test (_sip._tcp / _sip._udp / _sips._tcp -> pbx.mock-srv.test, port 5060) and A records for pbx.mock-srv.test and mock-a.test
@@ -137,7 +137,7 @@ async def process(text, send, host, proto):
     """Handles one SIP message; send(text) writes to the same peer."""
     start, hs, vias, body = parse(text)
     if start.startswith("SIP/2.0"):
-        log("response from phone:", start);
+        log("response from phone:", start, "|", media_summary(body) if body else "")
         if "INVITE" in hs.get("cseq", "") and start.split()[1] == "200":
             d = dialogs.get(hs["call-id"])
             if d and d.get("ours"):
@@ -322,15 +322,16 @@ async def http(reader, writer):
         out = f"{who} is now {st}, {len([x for x in PRESENCE_SUBS if x['who'] == who])} watching\n"
     elif u.path == "/dns": DNS_IP[0] = q.get("ip", "127.0.0.1"); out = f"the DNS server now answers {DNS_IP[0]}\n"
     elif u.path == "/peer-goclear": open("/tmp/l1ne-peer-goclear", "w").close(); out = "asked the ZRTP peer to switch the call to unencrypted\n"
-    elif u.path == "/invite": out = await invite(q.get("user", "7100"), q.get("autoanswer") == "1")
+    elif u.path == "/invite": out = await invite(q.get("user", "7100"), q.get("autoanswer") == "1", q.get("video") == "1")
     elif u.path == "/text": out = await text(q.get("user", "7100"), q.get("text", "hello"))
     writer.write(f"HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {len(out.encode())}\r\n\r\n{out}".encode()); await writer.drain(); writer.close()
 
-async def invite(user, auto=False):
+async def invite(user, auto=False, video=False):
     if user not in registered: return "not registered"
     target, send, me = registered[user]; cid = uuid.uuid4().hex; frm = f"<sip:7777@mockpbx>;tag={uuid.uuid4().hex[:8]}"
     host = re.search(r"@([^:;>]+)", target).group(1)
     sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=mock\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio 40002 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n"
+    if video: sdp += f"m=video {VIDEO_PORT} RTP/AVP 97\r\na=rtpmap:97 H264/90000\r\na=fmtp:97 profile-level-id=42e01e;packetization-mode=1\r\na=sendrecv\r\n"
     dialogs[cid] = {"ours": True, "target": target, "from": frm}
     await send(f"INVITE {target} SIP/2.0\r\nVia: SIP/2.0/TCP {me}:{args.sip_port};branch=z9hG4bK-{uuid.uuid4().hex[:10]}\r\nMax-Forwards: 70\r\nFrom: \"Mock Caller\" {frm}\r\n"
                f"To: <sip:{user}@mockpbx>\r\nCall-ID: {cid}\r\nCSeq: 1 INVITE\r\nContact: <sip:7777@{me}:{args.sip_port};transport=tcp>\r\n" + ("Alert-Info: <http://mock/intercom>;info=alert-autoanswer\r\nCall-Info: <sip:mock>;answer-after=0\r\n" if auto else "") + f"Content-Type: application/sdp\r\nContent-Length: {len(sdp)}\r\n\r\n{sdp}")

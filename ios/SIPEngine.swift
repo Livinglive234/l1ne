@@ -568,6 +568,7 @@ final class SIPEngine: ObservableObject {
         holdOthers()                              // a new call puts the active one on hold
         let st = pjsua_call_make_call(acc, &u, &setting, nil, nil, &callID)
         let ok = st == 0
+        if !ok { SipLog.shared.add("[call] could not place a \(video ? "video" : "voice") call: \(Self.errorText(st))"); showNotice("Could not place the call: \(Self.errorText(st))") }
         if ok {
             currentCallID = callID
             outgoingTargets[callID] = (number, account, attempt, video)
@@ -827,7 +828,7 @@ final class SIPEngine: ObservableObject {
 
     private func incoming(call: pjsua_call_id, autoAnswerAsked: Bool = false) {
         // Tell the caller we are ringing (180), or send early media (183) if that is switched on.
-        pjsua_call_answer(call, AppSettings.shared.allowOutgoingEarlyMedia ? 183 : 180, nil, nil)
+        l1ne_video_answer(call, AppSettings.shared.allowOutgoingEarlyMedia ? 183 : 180, 0)
         refresh(call: call, incoming: true)
         if let c = calls.first(where: { $0.id == call }) { CallKitManager.shared.reportIncoming(call, name: c.remote, address: c.address) }
         if autoAnswerAsked { maybeAutoAnswer(call) }

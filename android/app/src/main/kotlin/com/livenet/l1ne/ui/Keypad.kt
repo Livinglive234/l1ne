@@ -78,7 +78,15 @@ fun KeypadScreen(open: (Dest) -> Unit, wide: Boolean = false) {
                 }
             }
         }
-        Text(number.ifEmpty { " " }, fontSize = if (compact) 32.sp else 40.sp, fontWeight = FontWeight.Light, maxLines = 1, modifier = Modifier.height(numberH))
+        val videoAccount = account?.takeIf { it.videoEnabled && it.media != com.livenet.l1ne.core.Media.ZRTP }
+        val deleteKey: @Composable () -> Unit = {
+            if (number.isNotEmpty()) Box(Modifier.size(56.dp).clip(CircleShape).combinedClickable(onClick = { number = number.dropLast(1) }, onLongClick = { number = "" }), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.Backspace, "Delete") }
+        }
+        Box(Modifier.fillMaxWidth().height(numberH), contentAlignment = Alignment.Center) {
+            Text(number.ifEmpty { " " }, fontSize = if (compact) 32.sp else 40.sp, fontWeight = FontWeight.Light, maxLines = 1, modifier = Modifier.padding(horizontal = if (videoAccount != null) 56.dp else 0.dp))
+            if (videoAccount != null) Box(Modifier.align(Alignment.CenterEnd)) { deleteKey() }        // the video button has its usual place
+        }
         Spacer(Modifier.height(8.dp))
         keys.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(bottom = gap)) {
@@ -101,8 +109,9 @@ fun KeypadScreen(open: (Dest) -> Unit, wide: Boolean = false) {
             Box(Modifier.size(keySize).clip(CircleShape).background(if (number.isEmpty()) L1neColors.BrandDim.copy(alpha = 0.5f) else L1neColors.Brand).clickable(enabled = number.isNotEmpty()) { dial(number) },
                 contentAlignment = Alignment.Center) { Icon(Icons.Filled.Call, "Call", tint = L1neColors.OnBrand) }
             Box(Modifier.size(keySize), contentAlignment = Alignment.Center) {
-                if (number.isNotEmpty()) Box(Modifier.size(56.dp).clip(CircleShape).combinedClickable(onClick = { number = number.dropLast(1) }, onLongClick = { number = "" }), contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Filled.Backspace, "Delete") }
+                if (videoAccount != null) IconButton({ app.engine.call(number, videoAccount, video = true); number = "" }, enabled = number.isNotEmpty()) {
+                    Icon(Icons.Filled.Videocam, "Video call", tint = L1neColors.Brand.copy(alpha = if (number.isEmpty()) 0.45f else 1f)) }
+                else deleteKey()
             }
         }
     }

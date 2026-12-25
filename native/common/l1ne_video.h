@@ -16,7 +16,7 @@ void l1ne_video_set_account(int acc, int on);
 /* For a call this phone places: `video` is 1 when the user asked for a video call; an ordinary call is voice only. */
 void l1ne_video_call_setting(int acc, pjsua_call_setting *cs, int video);
 
-/* Answers `call` with `code`. `by_hand` is 0 for a call answered automatically (an intercom): the camera is never turned on by itself. */
+/* Answers `call` with `code`. A call that asks to be answered by itself never has video (decided as it rang in), and early media (183) is not sent for a video call. */
 pj_status_t l1ne_video_answer(int call, unsigned code, int by_hand);
 
 /* 1 when the call has video now; fills the window of the other side's picture and of the own camera's preview (-1 when there is none). */

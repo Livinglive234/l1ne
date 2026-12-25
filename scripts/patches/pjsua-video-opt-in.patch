@@ -1,8 +1,18 @@
 diff --git a/pjsip/src/pjsua-lib/pjsua_call.c b/pjsip/src/pjsua-lib/pjsua_call.c
-index 9b8e16d..5d164e5 100644
+index 9b8e16d..f641ecf 100644
 --- a/pjsip/src/pjsua-lib/pjsua_call.c
 +++ b/pjsip/src/pjsua-lib/pjsua_call.c
-@@ -665,7 +665,8 @@ PJ_DEF(void) pjsua_call_setting_default(pjsua_call_setting *opt)
+@@ -653,6 +653,9 @@ void pjsua_call_cleanup_flag(pjsua_call_setting *opt)
+ /*
+  * Initialize call settings based on account ID.
+  */
++/* L1ne patch: the app says whether an incoming call gets video. PJSIP builds the answer's media as the call rings in, so deciding at answer time is too late. */
++int (*pjsua_l1ne_incoming_video)(pjsua_acc_id acc_id, pjsip_rx_data *rdata);
++
+ PJ_DEF(void) pjsua_call_setting_default(pjsua_call_setting *opt)
+ {
+     unsigned i;
+@@ -665,7 +668,8 @@ PJ_DEF(void) pjsua_call_setting_default(pjsua_call_setting *opt)
      opt->txt_cnt = 1;
  
  #if defined(PJMEDIA_HAS_VIDEO) && (PJMEDIA_HAS_VIDEO != 0)
@@ -12,3 +22,14 @@ index 9b8e16d..5d164e5 100644
      opt->req_keyframe_method = PJSUA_VID_REQ_KEYFRAME_SIP_INFO |
                                 PJSUA_VID_REQ_KEYFRAME_RTCP_PLI;
  #endif
+@@ -2116,6 +2120,10 @@ pj_bool_t pjsua_call_on_incoming(pjsip_rx_data *rdata)
+     pjsip_dlg_inc_session(dlg, &pjsua_var.mod);
+     should_dec_dlg = PJ_TRUE;
+ 
++    /* L1ne patch: see pjsua_l1ne_incoming_video */
++    if (pjsua_l1ne_incoming_video && pjsua_l1ne_incoming_video(acc_id, rdata))
++        call->opt.vid_cnt = 1;
++
+     /* Init media channel, only when there is offer or call replace request.
+      * For incoming call without SDP offer, media channel init will be done
+      * in pjsua_call_answer(), see ticket #1526.

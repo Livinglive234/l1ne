@@ -124,6 +124,17 @@ class WireTest {
         val a = registered(account("7100") { it.copy(videoEnabled = true) }); dial(a, "1011"); waitFor("answered") { onlyCall()?.active == true }
         assertFalse(serverSaw("m=video")); assertFalse(onlyCall()!!.video)
     }
+    @Test fun anIncomingVideoCallAnsweredByHandHasVideo() {
+        registered(account("7100") { it.copy(videoEnabled = true) }); http("/invite?user=7100&video=1")
+        waitFor("ringing") { onlyCall() != null }; main { engine.answer(onlyCall()!!.id) }
+        waitFor("answered with video") { onlyCall()?.let { it.active && it.video } == true }
+        waitServer("m=video"); assertFalse(serverSaw("m=video 0"))          // our answer takes the video: its port is not 0
+    }
+    @Test fun anIntercomCallNeverGetsVideo() {
+        registered(account("7100") { it.copy(videoEnabled = true, autoAnswer = true) }); http("/invite?user=7100&autoanswer=1&video=1")
+        waitFor("answered") { onlyCall()?.active == true }
+        assertFalse(onlyCall()!!.video); assertTrue(serverSaw("m=video 0"))
+    }
     @Test fun aZrtpAccountDoesNotOfferVideo() {
         val a = registered(account("7100", media = Media.ZRTP) { it.copy(videoEnabled = true) }); dial(a, "1011", video = true); waitFor("answered") { onlyCall()?.active == true }
         assertFalse(serverSaw("m=video"))

@@ -101,7 +101,9 @@ struct KeypadView: View {
                     .font(.system(size: 40, weight: .light, design: .rounded))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1).minimumScaleFactor(0.5)
-                    .frame(height: 52).padding(.horizontal, 24)
+                    .frame(height: 52).padding(.horizontal, videoAccount == nil ? 24 : 64)
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .trailing) { if videoAccount != nil { deleteKey(width: 52, height: 52).padding(.trailing, 12) } }   // the video button has its usual place
                 Spacer(minLength: 8)
                 VStack(spacing: 14) {
                     ForEach(keys, id: \.self.first!.0) { row in
@@ -117,11 +119,15 @@ struct KeypadView: View {
                                 .background(number.isEmpty || account == nil ? Theme.brandDim.opacity(0.45) : Theme.brand, in: Circle())
                                 .foregroundStyle(Theme.onBrand)
                         }.buttonStyle(.plain).disabled(number.isEmpty || account == nil)
-                        Image(systemName: "delete.left").font(.title2).foregroundStyle(Theme.muted)
-                            .frame(width: size, height: size).contentShape(Circle())
-                            .opacity(number.isEmpty ? 0 : 1)
-                            .onTapGesture { if !number.isEmpty { number.removeLast() } }
-                            .onLongPressGesture(minimumDuration: 0.5) { number = "" }
+                        if let a = videoAccount {
+                            Button { if engine.call(number, from: a.id, video: true) { number = "" } } label: {
+                                Image(systemName: "video").font(.system(size: 26))      // sized like the voicemail button
+                                    .frame(width: size, height: size).foregroundStyle(Theme.brand).contentShape(Circle())
+                                    .opacity(number.isEmpty ? 0.45 : 1)
+                            }.buttonStyle(.plain).disabled(number.isEmpty).accessibilityLabel("Video call")
+                        } else {
+                            deleteKey(width: size, height: size)
+                        }
                     }
                 }
                 if store.accounts.isEmpty {
@@ -133,6 +139,18 @@ struct KeypadView: View {
             .background(GeometryReader { g in
                 Color.clear.onAppear { fitKeys(to: g.size.height) }.onChangeCompat(of: g.size.height) { _, h in fitKeys(to: h) }
             })
+    }
+
+    /// The selected account, when calls from it can have video.
+    private var videoAccount: Account? { account.flatMap { $0.videoEnabled && $0.media != .zrtp ? $0 : nil } }
+
+    private func deleteKey(width: CGFloat, height: CGFloat) -> some View {
+        Image(systemName: "delete.left").font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Theme.muted)
+            .frame(width: width, height: height).contentShape(Circle())
+            .opacity(number.isEmpty ? 0 : 1)
+            .onTapGesture { if !number.isEmpty { number.removeLast() } }
+            .onLongPressGesture(minimumDuration: 0.5) { number = "" }
+            .accessibilityLabel("Delete").accessibilityAddTraits(.isButton).accessibilityHidden(number.isEmpty)
     }
 
     /// The wide layout's right side: contacts matching what is typed, or recent calls while the number is empty.

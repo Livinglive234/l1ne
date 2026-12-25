@@ -1,5 +1,6 @@
 #include "l1ne_video.h"
 #include "l1ne_call.h"
+#include "l1ne_autoanswer.h"
 
 #include <string.h>
 
@@ -22,18 +23,24 @@ void l1ne_video_account_config(pjsua_acc_config *ac, int on) {
     ac->vid_out_auto_transmit = on ? PJ_TRUE : PJ_FALSE;
 }
 
-void l1ne_video_set_account(int acc, int on) { if (acc >= 0 && acc < PJSUA_MAX_ACC) g_on[acc] = on ? 1 : 0; }
+/* A call that asks to be answered by itself (an intercom) never carries video, whether or not this phone then answers it that way. */
+extern int (*pjsua_l1ne_incoming_video)(pjsua_acc_id acc, pjsip_rx_data *rdata);       /* scripts/patches/pjsua-video-opt-in.patch */
+static int incoming_video(pjsua_acc_id acc, pjsip_rx_data *rdata) { return on_for(acc) && !l1ne_invite_auto_answer(rdata); }
+
+void l1ne_video_set_account(int acc, int on) {
+    pjsua_l1ne_incoming_video = incoming_video;
+    if (acc >= 0 && acc < PJSUA_MAX_ACC) g_on[acc] = on ? 1 : 0;
+}
 
 void l1ne_video_call_setting(int acc, pjsua_call_setting *cs, int video) { cs->vid_cnt = video && on_for(acc) ? 1 : 0; }
 
 pj_status_t l1ne_video_answer(int call, unsigned code, int by_hand) {
     pjsua_call_info ci;
     if (!l1ne_call_live(call) || pjsua_call_get_info(call, &ci) != PJ_SUCCESS) return PJ_EINVAL;
-    /* only the final answer of an offer that has video changes anything; ringing and early media stay as they are */
-    if (code != 200 || !by_hand || !on_for(ci.acc_id) || ci.rem_vid_cnt == 0) return pjsua_call_answer(call, code, NULL, NULL);
-    pjsua_call_setting cs = ci.setting;
-    cs.vid_cnt = 1;
-    return pjsua_call_answer2(call, &cs, code, NULL, NULL);
+    /* early media carries the answer's media: with video in it the camera would be sending before anyone picked up */
+    if (code == 183 && ci.setting.vid_cnt) code = 180;
+    (void)by_hand;                  /* what a call may carry was decided as it rang in */
+    return pjsua_call_answer(call, code, NULL, NULL);
 }
 
 static int g_preview = -1;      /* the camera whose preview is running */
