@@ -48,6 +48,9 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
     val held = MutableStateFlow(setOf<Int>())
     val cameraOff = MutableStateFlow(setOf<Int>())       // video calls whose own camera you turned off
     private val videoCalls = HashSet<Int>()              // calls that had video, for the call history
+    val cameraFlips = MutableStateFlow(0)                // the preview is made again after a camera switch
+    fun addVideo(id: Int) = Native.nVideoAdd(id)
+    fun flipCamera(id: Int) { Native.nVideoFlip(id); cameraFlips.value++ }
     fun toggleCamera(id: Int) {
         val off = id !in cameraOff.value
         Native.nVideoCamera(id, !off); cameraOff.value = if (off) cameraOff.value + id else cameraOff.value - id
@@ -102,7 +105,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
                 val f = s2.split("|")
                 val ci = CallInfo(a, s1, f.getOrNull(0) == "1", b, f.getOrNull(1)?.toIntOrNull() ?: 0, f.getOrNull(2) ?: "", f.getOrNull(3)?.toLongOrNull() ?: 0,
                     f.getOrNull(5)?.toIntOrNull()?.let { accOfPJ[it] }, video = f.getOrNull(7) == "1")
-                if (ci.video) videoCalls.add(a)
+                if (ci.video) { videoCalls.add(a); cameraOff.value = if (Native.nVideoCameraOn(a)) cameraOff.value - a else cameraOff.value + a }
                 val old = _calls.value.firstOrNull { it.id == a }
                 if (telecom != null) {
                     if (a !in telecomKnown && !ci.ended && ci.incoming) { telecomKnown.add(a); if (!telecom!!.reportIncoming(a, contactName(ci), ci.peerAddress)) telecomKnown.remove(a) }

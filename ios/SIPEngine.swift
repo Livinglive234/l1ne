@@ -46,6 +46,19 @@ final class SIPEngine: ObservableObject {
     @Published var calls: [CallInfo] = []
     @Published var cameraOff: Set<Int32> = []          // video calls whose own camera you turned off
     private var videoCalls: Set<Int32> = []             // calls that had video, for the call history
+    @Published var cameraFlips = 0                      // the preview view is made again after a camera switch
+    func addVideo(_ id: Int32) {
+        Task {
+            guard await AVCaptureDevice.requestAccess(for: .video) else { showNotice("Allow L1ne to use the camera in Settings"); return }
+            l1ne_video_add(id)
+        }
+    }
+    func flipCamera(_ id: Int32) { l1ne_video_flip(id); cameraFlips += 1 }
+    /// Whether this call may get video added: its account has video on, and it has none yet.
+    func canAddVideo(_ c: CallInfo) -> Bool {
+        var ci = pjsua_call_info()
+        return c.connected && !c.video && !held.contains(c.id) && !conference.contains(c.id) && pjsua_call_get_info(c.id, &ci) == 0 && l1ne_video_allowed(ci.acc_id) != 0
+    }
     func toggleCamera(_ id: Int32) {
         let off = !cameraOff.contains(id)
         l1ne_video_camera(id, off ? 0 : 1)
@@ -206,6 +219,7 @@ final class SIPEngine: ObservableObject {
             Task { @MainActor in SIPEngine.shared.received(from: f, text: text, acc: acc) }
         }
         cfg.cb.on_create_media_transport = l1ne_zrtp_on_create_media_transport
+        cfg.cb.on_call_rx_offer = l1ne_video_on_rx_offer
         cfg.cb.on_call_transfer_status = { call, status, text, final, _ in       // how a transfer you asked for is going: the other side reports it as it goes
             let code = Int(status), why = text.map { str($0.pointee) } ?? "", done = final != 0
             Task { @MainActor in SIPEngine.shared.transferProgress(call: call, code: code, reason: why, final: done) }
@@ -997,6 +1011,7 @@ final class SIPEngine: ObservableObject {
         calls[i].video = l1ne_video_windows(call, &remote, &preview) != 0
         if calls[i].video { videoCalls.insert(call) }
         l1ne_video_media_updated(call)
+        if calls[i].video { if l1ne_video_camera_on(call) == 0 { cameraOff.insert(call) } else { cameraOff.remove(call) } }
     }
 
     private func configureAudioSession() {

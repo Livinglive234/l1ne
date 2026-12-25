@@ -173,6 +173,13 @@ async def process(text, send, host, proto):
             log("re-INVITE", f"dir={offer_dir}", "(hold)" if offer_dir in ("sendonly", "inactive") else "(resume)")
             await send(reply(200, "OK", hs, vias, [contact(host, proto)], ans)); return
         dialogs[cid] = {"callee": callee, "target": ruri}
+        async def add_video(offer=body, c=hs.get("contact", ""), frm=hs["to"] + ";tag=" + TAG, to=hs["from"], call=cid, h=host):          # GET /addvideo: the other side asks for video
+            sd = sdp_answer(offer, h, mport(callee)) + f"m=video {VIDEO_PORT} RTP/AVP 97\r\na=rtpmap:97 H264/90000\r\na=fmtp:97 profile-level-id=42e01e;packetization-mode=1\r\na=sendrecv\r\n"
+            dialogs[call] = {"callee": callee, "ours": True, "target": uri_of(c), "from": frm}
+            await send(f"INVITE {uri_of(c)} SIP/2.0\r\nVia: SIP/2.0/{proto.upper()} {h}:{args.sip_port};branch=z9hG4bK-{uuid.uuid4().hex[:10]}\r\nMax-Forwards: 70\r\nFrom: {frm}\r\nTo: {to}\r\n"
+                       f"Call-ID: {call}\r\nCSeq: 7002 INVITE\r\n{contact(h, proto)}\r\nContent-Type: application/sdp\r\nContent-Length: {len(sd.encode())}\r\n\r\n" + sd)
+            log("-> re-INVITE adding video")
+        ADD_VIDEO[:] = [add_video]
         log("INVITE", callee, "|", media_summary(body))
         for l in body.splitlines():
             if l.startswith("c=IN IP4"): log("   offer connection", l)
@@ -322,10 +329,14 @@ async def http(reader, writer):
         out = f"{who} is now {st}, {len([x for x in PRESENCE_SUBS if x['who'] == who])} watching\n"
     elif u.path == "/dns": DNS_IP[0] = q.get("ip", "127.0.0.1"); out = f"the DNS server now answers {DNS_IP[0]}\n"
     elif u.path == "/peer-goclear": open("/tmp/l1ne-peer-goclear", "w").close(); out = "asked the ZRTP peer to switch the call to unencrypted\n"
+    elif u.path == "/addvideo":
+        if ADD_VIDEO: await ADD_VIDEO[0]()
+        out = "asked" if ADD_VIDEO else "no call"
     elif u.path == "/invite": out = await invite(q.get("user", "7100"), q.get("autoanswer") == "1", q.get("video") == "1")
     elif u.path == "/text": out = await text(q.get("user", "7100"), q.get("text", "hello"))
     writer.write(f"HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {len(out.encode())}\r\n\r\n{out}".encode()); await writer.drain(); writer.close()
 
+ADD_VIDEO = []          # asks the last call the phone placed for video
 async def invite(user, auto=False, video=False):
     if user not in registered: return "not registered"
     target, send, me = registered[user]; cid = uuid.uuid4().hex; frm = f"<sip:7777@mockpbx>;tag={uuid.uuid4().hex[:8]}"

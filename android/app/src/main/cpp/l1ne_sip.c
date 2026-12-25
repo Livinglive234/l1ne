@@ -130,7 +130,7 @@ JNIEXPORT jint JNICALL Java_com_livenet_l1ne_sip_Native_nInit(JNIEnv *env, jclas
     l1ne_zrtp_init(g_zrtp_path, zrtp_listener, NULL);
     pjsua_config cfg; pjsua_config_default(&cfg); cfg.max_calls = 4;
     cfg.cb.on_incoming_call = on_incoming; cfg.cb.on_call_state = on_call_state; cfg.cb.on_call_media_state = on_media_state;
-    cfg.cb.on_buddy_state = l1ne_presence_on_buddy_state; cfg.cb.on_reg_state = on_reg_state; cfg.cb.on_reg_state2 = l1ne_autoanswer_on_reg_state2; cfg.cb.on_mwi_info = on_mwi; cfg.cb.on_pager2 = on_pager; cfg.cb.on_pager_status2 = on_pager_status; cfg.cb.on_call_transfer_status = on_xfer_status; cfg.cb.on_create_media_transport = l1ne_zrtp_on_create_media_transport;
+    cfg.cb.on_buddy_state = l1ne_presence_on_buddy_state; cfg.cb.on_reg_state = on_reg_state; cfg.cb.on_reg_state2 = l1ne_autoanswer_on_reg_state2; cfg.cb.on_mwi_info = on_mwi; cfg.cb.on_pager2 = on_pager; cfg.cb.on_pager_status2 = on_pager_status; cfg.cb.on_call_transfer_status = on_xfer_status; cfg.cb.on_call_rx_offer = l1ne_video_on_rx_offer; cfg.cb.on_create_media_transport = l1ne_zrtp_on_create_media_transport;
     pjsua_logging_config lc; pjsua_logging_config_default(&lc); lc.console_level = 0; lc.level = 5; lc.cb = log_cb;
     pjsua_media_config mc; pjsua_media_config_default(&mc); mc.snd_auto_close_time = 5;
     if ((st = pjsua_init(&cfg, &lc, &mc)) != PJ_SUCCESS) return st;
@@ -318,3 +318,6 @@ JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nStats(JNIEnv *env, j
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nEarlyMedia(JNIEnv *e, jclass c, jboolean on) { (void)e; (void)c; g_accept_early = on; }
 
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nVideoCamera(JNIEnv *e, jclass c, jint call, jboolean on) { (void)e; (void)c; reg_thread(); l1ne_video_camera(call, on ? 1 : 0); }
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nVideoAdd(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); l1ne_video_add(call); }
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nVideoFlip(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); l1ne_video_flip(call); }
+JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nVideoCameraOn(JNIEnv *e, jclass c, jint call) { (void)e; (void)c; reg_thread(); return l1ne_video_camera_on(call) ? JNI_TRUE : JNI_FALSE; }

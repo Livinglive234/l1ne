@@ -349,9 +349,13 @@ struct CallScreen: View {
                     }
                     Spacer()
                     if !engine.held.contains(c.id) && !engine.cameraOff.contains(c.id) {
-                        VideoWindow(call: c.id, preview: true).id("own-\(c.id)")
+                        VideoWindow(call: c.id, preview: true).id("own-\(c.id)-\(engine.cameraFlips)")
                             .frame(width: 99, height: 132).clipShape(RoundedRectangle(cornerRadius: 12))
                             .accessibilityLabel("Your camera")
+                            .overlay(alignment: .bottomTrailing) {
+                                Button { engine.flipCamera(c.id) } label: { Image(systemName: "arrow.triangle.2.circlepath.camera.fill").font(.system(size: 14)).frame(width: 34, height: 34).background(.black.opacity(0.55), in: Circle()) }
+                                    .buttonStyle(.plain).padding(4).accessibilityLabel("Switch camera")
+                            }
                     }
                 }
                 .padding(.horizontal, 14).padding(.top, 8)
@@ -625,6 +629,12 @@ struct CallScreen: View {
             }
         } else {
             bigButton("phone.down.fill", nil, Theme.danger, .white) { engine.hangup(c.id) }
+                .overlay(alignment: .leading) {
+                    if engine.canAddVideo(c) {
+                        Button { engine.addVideo(c.id) } label: { Image(systemName: "video.fill").font(.system(size: 24)).frame(width: 62, height: 62).background(Color.white.opacity(0.14), in: Circle()).foregroundStyle(.white) }
+                            .buttonStyle(.plain).accessibilityLabel("Add video").offset(x: -96)
+                    }
+                }
         }
     }
 

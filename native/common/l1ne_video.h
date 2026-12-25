@@ -27,6 +27,15 @@ int l1ne_video_windows(int call, int *remote_wid, int *preview_wid);
 int l1ne_video_preview(int call);
 void l1ne_video_call_ended(int call);
 
+/* 1 when this account may have video at all. */
+int l1ne_video_allowed(int acc);
+/* Asks the other side to add video to a voice call, with your camera on. */
+void l1ne_video_add(int call);
+/* The pjsua on_call_rx_offer callback: when the other side adds video to a call, their picture is shown and your camera stays off until you turn it on. */
+void l1ne_video_on_rx_offer(pjsua_call_id call, const pjmedia_sdp_session *offer, void *reserved, pjsip_status_code *code, pjsua_call_setting *opt);
+/* Between the front and the back camera. */
+void l1ne_video_flip(int call);
+
 /* Turns your own camera off or back on during a video call; it stays off through hold and resume until turned on again. */
 void l1ne_video_camera(int call, int on);
 int l1ne_video_camera_on(int call);

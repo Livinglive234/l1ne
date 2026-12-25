@@ -142,7 +142,12 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
         Spacer(Modifier.weight(1f))
         if (call.incoming && !live) Row(Modifier.fillMaxWidth().padding(bottom = 34.dp * cs()), horizontalArrangement = Arrangement.SpaceEvenly) {
             Big(CallDanger, Icons.Filled.CallEnd, "decline") { engine.hangup(call.id) }; Big(CallBrand, Icons.Filled.Call, "accept") { engine.answer(call.id) } }
-        else Box(Modifier.padding(bottom = 34.dp * cs())) { Big(CallDanger, Icons.Filled.CallEnd, null) { engine.hangup(call.id) } }
+        else Box(Modifier.fillMaxWidth().padding(bottom = 34.dp * cs()), contentAlignment = Alignment.Center) {
+            Big(CallDanger, Icons.Filled.CallEnd, null) { engine.hangup(call.id) }
+            val account = app.store.account(call.accountID)
+            if (live && !call.video && call.id !in held && call.id !in conf && account?.videoEnabled == true && account.media != com.livenet.l1ne.core.Media.ZRTP)
+                Box(Modifier.offset(x = (-96).dp)) { VideoBtn(Icons.Filled.Videocam, "Add video", false) { engine.addVideo(call.id) } }
+        }
     }
     // this screen cannot scroll, so all its text stops growing at 1.3x (the encryption code and its buttons would push the end button off)
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -154,7 +159,8 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
                 if (videoScreen) {
                     var hidden by remember(call.id) { mutableStateOf(false) }
                     val camOff by engine.cameraOff.collectAsState()
-                    VideoLayer(call.id, held to camOff, call.id !in camOff)
+                    val flips by engine.cameraFlips.collectAsState()
+                    VideoLayer(call.id, Triple(held, camOff, flips), call.id !in camOff)
                     Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
                         onClickLabel = if (hidden) "Show call controls" else "Hide call controls") { hidden = !hidden })
                     if (!hidden) Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -166,6 +172,9 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
                                 val secure = enc[call.id] == SipEngine.Security.SRTP || enc[call.id] == SipEngine.Security.DTLS
                                 if (enc[call.id] != null) Label(if (secure) Icons.Filled.Lock else Icons.Filled.LockOpen, if (secure) "Sound and picture encrypted (point to point)" else "Not encrypted", if (secure) CallBrand else CallDanger)
                             }
+                        }
+                        if (call.id !in camOff && call.id !in held) Row(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalArrangement = Arrangement.End) {          // under your own picture
+                            VideoBtn(Icons.Filled.Cameraswitch, "Switch camera", false) { engine.flipCamera(call.id) }
                         }
                         Spacer(Modifier.weight(1f))
                         Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {

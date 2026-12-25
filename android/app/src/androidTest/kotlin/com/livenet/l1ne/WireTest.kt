@@ -119,6 +119,26 @@ class WireTest {
         main { engine.hangup(id) }; waitFor("call gone") { engine.calls.value.isEmpty() }
         waitFor("the history to say it was a video call") { callLog.records.value.firstOrNull()?.video == true }
     }
+    @Test fun videoCanBeAddedToAVoiceCall() {
+        val a = registered(account("7100") { it.copy(videoEnabled = true) }); dial(a, "1011")
+        waitFor("voice call up") { onlyCall()?.let { it.active && !it.video } == true }
+        val id = onlyCall()!!.id
+        main { engine.addVideo(id) }
+        waitFor("video added") { onlyCall()?.video == true }
+        waitServer("re-INVITE"); assertFalse(id in engine.cameraOff.value)
+        main { engine.hangup(id) }; waitFor("call gone") { engine.calls.value.isEmpty() }
+    }
+    @Test fun videoAddedByTheOtherSideLeavesTheCameraOff() {
+        val a = registered(account("7100") { it.copy(videoEnabled = true) }); dial(a, "1011")
+        waitFor("voice call up") { onlyCall()?.let { it.active && !it.video } == true }
+        val id = onlyCall()!!.id
+        http("/addvideo")
+        waitFor("their video is shown, our camera is off") { onlyCall()?.video == true && id in engine.cameraOff.value }
+        waitServer("a=recvonly")
+        main { engine.toggleCamera(id) }
+        waitFor("camera on") { id !in engine.cameraOff.value && onlyCall()?.video == true }
+        main { engine.hangup(id) }; waitFor("call gone") { engine.calls.value.isEmpty() }
+    }
     @Test fun anAccountWithoutVideoNeverOffersIt() {
         val a = registered(account("7100")); dial(a, "1011"); waitFor("answered") { onlyCall()?.active == true }
         assertFalse(serverSaw("m=video")); assertFalse(onlyCall()!!.video)
