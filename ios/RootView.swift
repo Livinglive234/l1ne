@@ -251,6 +251,7 @@ struct RecentsView: View {
     /// Missed, how long it lasted, and which account (only when there is more than one).
     private func details(_ r: CallRecord) -> String? {
         var parts: [String] = []
+        if r.video == true { parts.append("Video") }
         if r.direction == .missed { parts.append("Missed") }
         else if r.duration > 0 { parts.append(String(format: "%d:%02d", r.duration / 60, r.duration % 60)) }
         else { parts.append(r.direction == .outgoing ? "Not answered" : "Declined") }
@@ -340,7 +341,7 @@ struct CallScreen: View {
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }
                     Spacer()
-                    if !engine.held.contains(c.id) {
+                    if !engine.held.contains(c.id) && !engine.cameraOff.contains(c.id) {
                         VideoWindow(call: c.id, preview: true).id("own-\(c.id)")
                             .frame(width: 99, height: 132).clipShape(RoundedRectangle(cornerRadius: 12))
                             .accessibilityLabel("Your camera")
@@ -349,15 +350,19 @@ struct CallScreen: View {
                 .padding(.horizontal, 14).padding(.top, 8)
                 Spacer()
                 if !hideVideoControls {
-                    HStack(spacing: 16) {
-                        videoButton("mic.slash.fill", "Mute", on: engine.muted.contains(c.id)) { engine.toggleMute(c.id) }
-                        videoAudioButton()
-                        videoButton(engine.held.contains(c.id) ? "play.fill" : "pause.fill", engine.held.contains(c.id) ? "Resume" : "Hold", on: engine.held.contains(c.id)) { engine.toggleHold(c.id) }
-                        videoButton("ellipsis", "More") { showMore = true }
-                        Button { engine.hangup(c.id) } label: { Image(systemName: "phone.down.fill").font(.system(size: 22)).frame(width: 56, height: 56).background(Theme.danger, in: Circle()).foregroundStyle(.white) }
-                            .buttonStyle(.plain).accessibilityLabel("End call")
+                    HStack(spacing: 0) {
+                        Group {
+                            videoButton("mic.slash.fill", "Mute", on: engine.muted.contains(c.id)) { engine.toggleMute(c.id) }
+                            videoAudioButton()
+                            videoButton(engine.cameraOff.contains(c.id) ? "video.slash.fill" : "video.fill", engine.cameraOff.contains(c.id) ? "Turn camera on" : "Turn camera off", on: engine.cameraOff.contains(c.id)) { engine.toggleCamera(c.id) }
+                            videoButton("plus", "Add call") { router.callMinimized = true; router.tab = .keypad }
+                            videoButton(engine.held.contains(c.id) ? "play.fill" : "pause.fill", engine.held.contains(c.id) ? "Resume" : "Hold", on: engine.held.contains(c.id)) { engine.toggleHold(c.id) }
+                            videoButton("ellipsis", "More") { showMore = true }
+                            Button { engine.hangup(c.id) } label: { Image(systemName: "phone.down.fill").font(.system(size: 20)).frame(width: 46, height: 46).background(Theme.danger, in: Circle()).foregroundStyle(.white) }
+                                .buttonStyle(.plain).accessibilityLabel("End call")
+                        }.frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 10).background(.black.opacity(0.45), in: Capsule()).padding(.bottom, 12)
+                    .padding(.horizontal, 6).padding(.vertical, 10).background(.black.opacity(0.45), in: Capsule()).padding(.horizontal, 6).padding(.bottom, 12)
                 }
             }
             .foregroundStyle(.white)
@@ -365,7 +370,7 @@ struct CallScreen: View {
     }
 
     private func videoIcon(_ icon: String, on: Bool) -> some View {
-        Image(systemName: icon).font(.system(size: 20)).frame(width: 48, height: 48)
+        Image(systemName: icon).font(.system(size: 19)).frame(width: 46, height: 46)
             .background(on ? Theme.brand : Color.white.opacity(0.18), in: Circle()).foregroundStyle(on ? Theme.onBrand : .white)
     }
     private func videoButton(_ icon: String, _ label: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {

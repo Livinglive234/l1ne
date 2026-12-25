@@ -27,6 +27,12 @@ int l1ne_video_windows(int call, int *remote_wid, int *preview_wid);
 int l1ne_video_preview(int call);
 void l1ne_video_call_ended(int call);
 
+/* Turns your own camera off or back on during a video call; it stays off through hold and resume until turned on again. */
+void l1ne_video_camera(int call, int on);
+int l1ne_video_camera_on(int call);
+/* After a call's media changes (PJSIP makes new streams, which would send again): keeps a camera that was turned off off. */
+void l1ne_video_media_updated(int call);
+
 /* The platform view of a video window (iOS: the UIView to put on screen), or NULL. */
 void *l1ne_video_view(int wid);
 

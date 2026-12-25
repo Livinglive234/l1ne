@@ -44,6 +44,13 @@ final class SIPEngine: ObservableObject {
 
     @Published var registration: [UUID: String] = [:]   // account id -> "Registered" / "Failed 403 ..."
     @Published var calls: [CallInfo] = []
+    @Published var cameraOff: Set<Int32> = []          // video calls whose own camera you turned off
+    private var videoCalls: Set<Int32> = []             // calls that had video, for the call history
+    func toggleCamera(_ id: Int32) {
+        let off = !cameraOff.contains(id)
+        l1ne_video_camera(id, off ? 0 : 1)
+        if off { cameraOff.insert(id) } else { cameraOff.remove(id) }
+    }
     /// Per account: why texting isn't available on that server (set when it refuses a MESSAGE).
     /// What the hidden self-text showed about an account's server.
     enum MessagingCheck: Equatable {
@@ -879,11 +886,13 @@ final class SIPEngine: ObservableObject {
                 direction: outgoing ? .outgoing : (secs > 0 || byYou ? .incoming : .missed),          // declined by you is not a missed call
                 duration: secs,
                 security: secs == 0 ? nil : { switch encryption[call] { case .some(.zrtp): return zrtp[call]?.verified == true ? "zrtp-verified" : "zrtp"; case .some(.dtls): return "dtls"; case .some(.srtp): return "srtp"; default: return nil } }(),
-                callerName: outgoing ? nil : PhoneFormat.callerIDName(remote: remote)))
+                callerName: outgoing ? nil : PhoneFormat.callerIDName(remote: remote),
+                video: videoCalls.contains(call) || target?.video == true ? true : nil))
             }
             if let rec = recorders.removeValue(forKey: call) { pjsua_recorder_destroy(rec) }
             recording.remove(call); held.remove(call)
             l1ne_video_call_ended(call)
+            videoCalls.remove(call); cameraOff.remove(call)
             _ = l1ne_call_gone(Int32(call)); syncConference()              // a member left: the others carry on, and with one left it is no longer a conference
             calls.removeAll { $0.id == call }
             syncMuted()
@@ -912,6 +921,7 @@ final class SIPEngine: ObservableObject {
             address: VCard.sipAddress(Self.uriPart(remote)) ?? "",
             waiting: ci.state == PJSIP_INV_STATE_CALLING || ci.state == PJSIP_INV_STATE_EARLY,
             video: hasVideo)
+        if hasVideo { videoCalls.insert(call) }
         if let i = calls.firstIndex(where: { $0.id == call }) { if calls[i] != entry { calls[i] = entry } } else { calls.append(entry) }      // no redraw when nothing changed
         if currentCallID == nil || !calls.contains(where: { $0.id == currentCallID }) { currentCallID = call }
         if connected { startStats(); CallKitManager.shared.reportConnected(call, outgoing: !(entry.incoming)) }
@@ -985,6 +995,8 @@ final class SIPEngine: ObservableObject {
         guard let i = calls.firstIndex(where: { $0.id == call }) else { return }
         var remote: Int32 = -1, preview: Int32 = -1
         calls[i].video = l1ne_video_windows(call, &remote, &preview) != 0
+        if calls[i].video { videoCalls.insert(call) }
+        l1ne_video_media_updated(call)
     }
 
     private func configureAudioSession() {

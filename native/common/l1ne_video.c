@@ -58,9 +58,26 @@ int l1ne_video_windows(int call, int *remote_wid, int *preview_wid) {
     return 0;
 }
 
+static char g_cam_off[PJSUA_MAX_CALLS];
+static int cam_off(int call) { return call >= 0 && call < PJSUA_MAX_CALLS && g_cam_off[call]; }
+
+int l1ne_video_camera_on(int call) { return !cam_off(call); }
+
+void l1ne_video_camera(int call, int on) {
+    if (!l1ne_call_live(call) || call >= PJSUA_MAX_CALLS) return;
+    g_cam_off[call] = !on;
+    pjsua_call_set_vid_strm(call, on ? PJSUA_CALL_VID_STRM_START_TRANSMIT : PJSUA_CALL_VID_STRM_STOP_TRANSMIT, NULL);
+    if (!on && g_preview >= 0) { pjsua_vid_preview_stop(g_preview); g_preview = -1; }      /* the camera itself goes off, not only the sending */
+}
+
+void l1ne_video_media_updated(int call) {
+    int rw, pw;
+    if (cam_off(call) && l1ne_video_windows(call, &rw, &pw)) pjsua_call_set_vid_strm(call, PJSUA_CALL_VID_STRM_STOP_TRANSMIT, NULL);
+}
+
 int l1ne_video_preview(int call) {
     pjsua_call_info ci;
-    if (!l1ne_call_live(call) || pjsua_call_get_info(call, &ci) != PJ_SUCCESS) return -1;
+    if (cam_off(call) || !l1ne_call_live(call) || pjsua_call_get_info(call, &ci) != PJ_SUCCESS) return -1;
     for (unsigned i = 0; i < ci.media_cnt; i++) {
         if (ci.media[i].type != PJMEDIA_TYPE_VIDEO || ci.media[i].status != PJSUA_CALL_MEDIA_ACTIVE || !(ci.media[i].dir & PJMEDIA_DIR_ENCODING)) continue;
         if (g_preview < 0) {
@@ -78,6 +95,7 @@ int l1ne_video_preview(int call) {
 
 void l1ne_video_call_ended(int call) {
     pjsua_call_id ids[PJSUA_MAX_CALLS]; unsigned n = PJSUA_MAX_CALLS;
+    if (call >= 0 && call < PJSUA_MAX_CALLS) g_cam_off[call] = 0;
     if (g_preview < 0 || pjsua_enum_calls(ids, &n) != PJ_SUCCESS) return;
     for (unsigned i = 0; i < n; i++) {
         int rw, pw;

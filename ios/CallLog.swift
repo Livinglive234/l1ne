@@ -10,6 +10,7 @@ struct CallRecord: Codable, Identifiable, Equatable {
     var duration: Int             // seconds connected
     var security: String?         // how the call was encrypted: "srtp", "dtls", "zrtp", or "zrtp-verified" (the code was compared with this person); nil when not or unknown
     var callerName: String?       // the name the caller sent (caller ID), kept so the history shows it with the number underneath
+    var video: Bool?              // a video call (asked for, or answered with video); nil or false for a voice call
 }
 
 extension CallRecord {

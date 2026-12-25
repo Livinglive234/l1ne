@@ -46,6 +46,12 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
     val voicemail: StateFlow<Map<String, Int>> = _mwi
     val muted = MutableStateFlow(setOf<Int>())
     val held = MutableStateFlow(setOf<Int>())
+    val cameraOff = MutableStateFlow(setOf<Int>())       // video calls whose own camera you turned off
+    private val videoCalls = HashSet<Int>()              // calls that had video, for the call history
+    fun toggleCamera(id: Int) {
+        val off = id !in cameraOff.value
+        Native.nVideoCamera(id, !off); cameraOff.value = if (off) cameraOff.value + id else cameraOff.value - id
+    }
     fun callVoicemail(accountID: String) { val a = store.account(accountID) ?: return; a.voicemailTarget?.let { callUri(it, a) } }
     var telecom: CallTelecom? = null
     private val telecomKnown = HashSet<Int>()
@@ -120,7 +126,8 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
                     val target = outgoingTargets.remove(a)
                     unansweredAtChange.remove(a)
                     val record = com.livenet.l1ne.data.CallRecord(peer = if (mine.incoming) mine.peerAddress else (store.account(ci.accountID ?: mine.accountID)?.withoutOutboundPrefix(mine.peerAddress) ?: mine.peerAddress), accountID = ci.accountID ?: mine.accountID, direction = dir, duration = ci.connectedSecs.toInt(), callerName = if (mine.incoming) com.livenet.l1ne.core.SipAddress.callerIdName(mine.remote) else "",
-                        security = when { ci.connectedSecs == 0L -> ""; encEnded == Security.ZRTP -> if (zrtpEnded?.verified == true) "zrtp-verified" else "zrtp"; encEnded == Security.DTLS -> "dtls"; encEnded == Security.SRTP -> "srtp"; else -> "" })
+                        video = videoCalls.remove(a) or (target?.video == true), security = when { ci.connectedSecs == 0L -> ""; encEnded == Security.ZRTP -> if (zrtpEnded?.verified == true) "zrtp-verified" else "zrtp"; encEnded == Security.DTLS -> "dtls"; encEnded == Security.SRTP -> "srtp"; else -> "" })
+                    cameraOff.value = cameraOff.value - a
                     // A call that dies unanswered with a server/transport error right around a network change is redialled once.
                     // Android reports the dead connection and the new network in either order, so wait a moment before deciding.
                     if (!mine.incoming && ci.connectedSecs == 0L && !byYou && target != null && target.attempt == 0 && ci.status >= 500) {

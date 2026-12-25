@@ -153,7 +153,8 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
                 val videoScreen = call.video && call.active && engine.waitingCall == null && consults[call.id] == null && !inConf
                 if (videoScreen) {
                     var hidden by remember(call.id) { mutableStateOf(false) }
-                    VideoLayer(call.id, held)
+                    val camOff by engine.cameraOff.collectAsState()
+                    VideoLayer(call.id, held to camOff, call.id !in camOff)
                     Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
                         onClickLabel = if (hidden) "Show call controls" else "Hide call controls") { hidden = !hidden })
                     if (!hidden) Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -167,9 +168,11 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                             VideoBtn(Icons.Filled.MicOff, "mute", call.id in muted) { engine.toggleMute(call.id) }
                             VideoBtn(if (routes.active == android.telecom.CallAudioState.ROUTE_BLUETOOTH) Icons.Filled.Bluetooth else Icons.AutoMirrored.Filled.VolumeUp, "speaker", speaker) { if (routes.bluetooth || routes.headset) routeMenu = true else engine.setSpeaker(!speaker) }
+                            VideoBtn(if (call.id in camOff) Icons.Filled.VideocamOff else Icons.Filled.Videocam, if (call.id in camOff) "Turn camera on" else "Turn camera off", call.id in camOff) { engine.toggleCamera(call.id) }
+                            VideoBtn(Icons.Filled.Add, "add call", false) { app.pendingDial.value = ""; setMinimized(true) }
                             VideoBtn(if (call.id in held) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (call.id in held) "resume" else "hold", call.id in held) { engine.toggleHold(call.id) }
                             VideoBtn(Icons.Filled.MoreHoriz, "more", false) { more = true }
                             VideoBtn(Icons.Filled.CallEnd, "Hang up", false, CallDanger) { engine.hangup(call.id) }
@@ -228,7 +231,7 @@ internal fun capped(size: Float, max: Float = 1.3f): androidx.compose.ui.unit.Te
 
 @Composable
 private fun VideoBtn(icon: ImageVector, label: String, on: Boolean, fill: Color? = null, onClick: () -> Unit) {
-    Box(Modifier.size(50.dp).clip(CircleShape).background(fill ?: if (on) CallBrand else Color.White.copy(alpha = 0.18f)).clickable(onClick = onClick).semantics { selected = on }, contentAlignment = Alignment.Center) {
+    Box(Modifier.size(44.dp).clip(CircleShape).background(fill ?: if (on) CallBrand else Color.White.copy(alpha = 0.18f)).clickable(onClick = onClick).semantics { selected = on }, contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = if (on) Color(0xFF04120A) else Color.White, modifier = Modifier.size(24.dp)) }
 }
 

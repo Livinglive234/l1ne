@@ -138,6 +138,7 @@ struct ContactDetailView: View {
 
     private func historyStatus(_ r: CallRecord) -> String {
         var parts: [String] = []
+        if r.video == true { parts.append("Video") }
         if r.direction == .missed { parts.append("Missed") }
         else if r.duration > 0 { parts.append(String(format: "%d:%02d", r.duration / 60, r.duration % 60)) }
         else { parts.append(r.direction == .outgoing ? "Not answered" : "Declined") }

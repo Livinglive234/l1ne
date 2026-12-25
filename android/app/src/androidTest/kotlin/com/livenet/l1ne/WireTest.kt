@@ -112,9 +112,12 @@ class WireTest {
         assertTrue(serverSaw("m=video")); waitServer("VIDEO first packet", 20)
         waitFor("a picture size", 20) { com.livenet.l1ne.sip.Native.nVideoSize(onlyCall()!!.id, false) != 0 }
         val id = onlyCall()!!.id
+        main { engine.toggleCamera(id) }; assertTrue(id in engine.cameraOff.value)
         main { engine.toggleHold(id) }; waitServer("dir=sendonly"); main { engine.toggleHold(id) }; waitServer("dir=sendrecv")
         waitFor("video back after hold") { onlyCall()?.video == true }
+        main { engine.toggleCamera(id) }; assertFalse(id in engine.cameraOff.value)
         main { engine.hangup(id) }; waitFor("call gone") { engine.calls.value.isEmpty() }
+        waitFor("the history to say it was a video call") { callLog.records.value.firstOrNull()?.video == true }
     }
     @Test fun anAccountWithoutVideoNeverOffersIt() {
         val a = registered(account("7100")); dial(a, "1011"); waitFor("answered") { onlyCall()?.active == true }

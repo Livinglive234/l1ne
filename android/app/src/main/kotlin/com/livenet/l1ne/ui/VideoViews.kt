@@ -20,10 +20,10 @@ import kotlinx.coroutines.delay
 /** The picture of a video call, behind the call screen's buttons: the other side as large as it fits, your own camera in a corner.
  *  [generation] changes when PJSIP may have made new windows (hold and resume), so the surfaces are handed over again. */
 @Composable
-internal fun VideoLayer(call: Int, generation: Any) {
+internal fun VideoLayer(call: Int, generation: Any, camera: Boolean = true) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         VideoView(call, false, generation, Modifier.align(Alignment.Center).testTag("video-remote"))
-        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 56.dp, end = 12.dp).width(96.dp)) {
+        if (camera) Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 56.dp, end = 12.dp).width(96.dp)) {
             VideoView(call, true, generation, Modifier.clip(RoundedCornerShape(10.dp)).testTag("video-preview"))
         }
     }

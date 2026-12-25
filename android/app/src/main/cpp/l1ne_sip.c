@@ -75,6 +75,7 @@ static void on_call_state(pjsua_call_id call, pjsip_event *e) {
 static void on_media_state(pjsua_call_id call) {
     pjsua_call_info ci; if (pjsua_call_get_info(call, &ci) != 0) return;
     if (ci.media_status == PJSUA_CALL_MEDIA_ACTIVE && (ci.role != PJSIP_ROLE_UAC || ci.state != PJSIP_INV_STATE_EARLY || g_accept_early)  /* early media only exists on calls we placed: answering an incoming call starts media while it still reads EARLY */) { l1ne_media_up(call); }
+    l1ne_video_media_updated(call);
     send_call(call, "call");
 }
 static void on_reg_state(pjsua_acc_id acc) {
@@ -315,3 +316,5 @@ JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nStats(JNIEnv *env, j
     return (*env)->NewStringUTF(env, out);
 }
 JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nEarlyMedia(JNIEnv *e, jclass c, jboolean on) { (void)e; (void)c; g_accept_early = on; }
+
+JNIEXPORT void JNICALL Java_com_livenet_l1ne_sip_Native_nVideoCamera(JNIEnv *e, jclass c, jint call, jboolean on) { (void)e; (void)c; reg_thread(); l1ne_video_camera(call, on ? 1 : 0); }

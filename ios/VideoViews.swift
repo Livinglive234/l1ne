@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import CPJSIP
 
 /// The other side's picture, or your own camera's, as PJSIP draws it: its view is put inside this one and filled to it.
@@ -41,6 +42,11 @@ struct VideoWindow: UIViewRepresentable {
             guard pjsua_vid_win_get_info(wid, &info) == 0 else { return }
             if view.superview !== self { addSubview(view); picture = view; pjsua_vid_win_set_show(wid, 1) }
             let w = CGFloat(info.size.w), h = CGFloat(info.size.h)
+            defer {       // the camera's own preview is a layer inside its view that keeps the size it was made with: make it follow, or only a corner shows
+                if preview { CATransaction.begin(); CATransaction.setDisableActions(true)
+                    view.layer.sublayers?.forEach { $0.frame = view.bounds; ($0 as? AVCaptureVideoPreviewLayer)?.videoGravity = .resizeAspect }
+                    CATransaction.commit() }
+            }
             guard w > 0, h > 0 else { view.frame = bounds; return }
             let scale = min(bounds.width / w, bounds.height / h)          // the whole picture: nothing is cut off
             view.frame = CGRect(x: (bounds.width - w * scale) / 2, y: (bounds.height - h * scale) / 2, width: w * scale, height: h * scale)

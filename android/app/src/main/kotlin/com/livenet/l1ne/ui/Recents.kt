@@ -118,6 +118,7 @@ fun securityText(security: String): String? = when (security) {
 
 internal fun details(r: CallRecord, accounts: List<com.livenet.l1ne.core.Account>): String {
     val parts = ArrayList<String>()
+    if (r.video) parts.add("Video")
     when { r.direction == Direction.MISSED -> parts.add("Missed"); r.duration > 0 -> parts.add("%d:%02d".format(r.duration / 60, r.duration % 60))
         else -> parts.add(if (r.direction == Direction.OUTGOING) "Not answered" else "Declined") }
     accountTitle(accounts, r.accountID)?.let { parts.add(it) }
