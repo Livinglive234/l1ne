@@ -132,6 +132,8 @@ class WireTest {
         waitFor("ringing") { onlyCall() != null }; main { engine.answer(onlyCall()!!.id) }
         waitFor("answered with video") { onlyCall()?.let { it.active && it.video } == true }
         waitServer("m=video"); assertFalse(serverSaw("m=video 0"))          // our answer takes the video: its port is not 0
+        main { engine.hangup(onlyCall()!!.id) }; waitFor("call gone") { engine.calls.value.isEmpty() }
+        waitFor("the history to say the incoming call was video") { callLog.records.value.firstOrNull()?.video == true }
     }
     @Test fun anIntercomCallNeverGetsVideo() {
         registered(account("7100") { it.copy(videoEnabled = true, autoAnswer = true) }); http("/invite?user=7100&autoanswer=1&video=1")

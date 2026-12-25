@@ -54,9 +54,9 @@ fun initialsOf(name: String): String =
 
 /** The round green call button used in Recents, Contacts and Voicemail. */
 @Composable
-fun CallCircleButton(name: String, onClick: () -> Unit) {
+fun CallCircleButton(name: String, video: Boolean = false, onClick: () -> Unit) {
     Box(Modifier.size(40.dp).clip(CircleShape).background(L1neColors.Brand.copy(alpha = 0.16f)).border(1.dp, L1neColors.Brand.copy(alpha = 0.5f), CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center) { Icon(Icons.Filled.Call, "Call $name", Modifier.size(20.dp), tint = L1neColors.Brand) }
+        contentAlignment = Alignment.Center) { Icon(if (video) Icons.Filled.Videocam else Icons.Filled.Call, if (video) "Video call $name" else "Call $name", Modifier.size(20.dp), tint = L1neColors.Brand) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

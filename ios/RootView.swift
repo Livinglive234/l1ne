@@ -188,6 +188,7 @@ struct RecentsView: View {
                                     HStack(spacing: 4) {
                                         Image(systemName: r.direction == .outgoing ? "arrow.up.right" : "arrow.down.left").font(.caption2.weight(.semibold))
                                             .accessibilityLabel(r.direction == .outgoing ? "Outgoing" : "Incoming")
+                                        Image(systemName: r.video == true ? "video.fill" : "phone.fill").font(.caption2).accessibilityLabel(r.video == true ? "Video call" : "Voice call")
                                         Text(whenText(r.date)).axLineLimit(1)
                                     }
                                     .font(.subheadline).foregroundStyle(Theme.muted)
@@ -196,7 +197,7 @@ struct RecentsView: View {
                                 Spacer(minLength: 8)
                             }
                         }.buttonStyle(.plain)
-                        CallCircleButton(name: n) { callBack(r) }
+                        CallCircleButton(name: n, video: callsWithVideo(r)) { callBack(r) }
                     }
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(Theme.border)
@@ -277,7 +278,13 @@ struct RecentsView: View {
 
     private func callBack(_ r: CallRecord) {
         guard let acc = store.dialAccount(r.accountID) else { return }
-        SIPEngine.shared.call(r.peer, from: acc.id)
+        SIPEngine.shared.call(r.peer, from: acc.id, video: callsWithVideo(r))
+    }
+
+    /// A video call is called back with video, while the account it would use still allows that.
+    private func callsWithVideo(_ r: CallRecord) -> Bool {
+        guard r.video == true, let a = store.dialAccount(r.accountID) else { return false }
+        return a.videoEnabled && a.media != .zrtp
     }
 }
 

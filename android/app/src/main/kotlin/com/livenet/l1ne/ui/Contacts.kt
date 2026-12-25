@@ -185,8 +185,10 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Spacer(Modifier.height(8.dp))
             Avatar(120.dp, initialsOf(p.name), L1neColors.Brand.copy(alpha = 0.14f))
-            Text(p.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            status?.let { Row(verticalAlignment = Alignment.CenterVertically) { PresenceDot(it); Spacer(Modifier.width(8.dp)); Text(presenceLabel(it), color = L1neColors.Muted) } }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {       // the status sits right under the name
+                Text(p.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                status?.let { Row(verticalAlignment = Alignment.CenterVertically) { PresenceDot(it); Spacer(Modifier.width(8.dp)); Text(presenceLabel(it), color = L1neColors.Muted) } }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 Action(Icons.Filled.Call, "call") { app.engine.call(p.address, account) }
                 if (account != null && account.videoEnabled && account.media != com.livenet.l1ne.core.Media.ZRTP) Action(Icons.Filled.Videocam, "video") { app.engine.call(p.address, account, video = true) }
@@ -210,6 +212,7 @@ fun PersonScreen(p: PersonTarget, open: (Dest) -> Unit, onBack: (() -> Unit)?) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (r.direction == com.livenet.l1ne.data.Direction.OUTGOING) Icons.AutoMirrored.Filled.CallMade else Icons.AutoMirrored.Filled.CallReceived, if (r.direction == com.livenet.l1ne.data.Direction.OUTGOING) "Outgoing" else "Incoming", Modifier.size(13.dp), tint = L1neColors.Muted)
+                                Spacer(Modifier.width(4.dp)); Icon(if (r.video) Icons.Filled.Videocam else Icons.Filled.Call, if (r.video) "Video call" else "Voice call", Modifier.size(14.dp), tint = L1neColors.Muted)
                                 Spacer(Modifier.width(4.dp)); Text(whenText(r.date), color = if (missed) L1neColors.Danger else L1neColors.Text)
                                 if (r.security.isNotEmpty()) { Spacer(Modifier.width(6.dp)); Icon(if (r.security.endsWith("verified")) Icons.Filled.Verified else Icons.Filled.Lock, null, Modifier.size(14.dp), tint = L1neColors.Brand) }
                             }

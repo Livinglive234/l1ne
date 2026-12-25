@@ -102,6 +102,7 @@ class SipEngine(private val app: Context, private val store: AccountStore, priva
                 val f = s2.split("|")
                 val ci = CallInfo(a, s1, f.getOrNull(0) == "1", b, f.getOrNull(1)?.toIntOrNull() ?: 0, f.getOrNull(2) ?: "", f.getOrNull(3)?.toLongOrNull() ?: 0,
                     f.getOrNull(5)?.toIntOrNull()?.let { accOfPJ[it] }, video = f.getOrNull(7) == "1")
+                if (ci.video) videoCalls.add(a)
                 val old = _calls.value.firstOrNull { it.id == a }
                 if (telecom != null) {
                     if (a !in telecomKnown && !ci.ended && ci.incoming) { telecomKnown.add(a); if (!telecom!!.reportIncoming(a, contactName(ci), ci.peerAddress)) telecomKnown.remove(a) }

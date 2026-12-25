@@ -62,12 +62,12 @@ struct CallGroup: Identifiable {
     var id: UUID { first.id }
     var count: Int { records.count }
 
-    /// `records` newest first. A call of another kind or with someone else in between starts a new group, like the iOS Phone app.
+    /// `records` newest first. Voice and video calls are never grouped together. A call of another kind or with someone else in between starts a new group, like the iOS Phone app.
     static func group(_ records: [CallRecord], within seconds: TimeInterval = 3600) -> [CallGroup] {
         var out: [[CallRecord]] = []; var lastKey: PartyKey?
         for r in records {
             let key = PartyKey(r.peer)                                  // each address is taken apart once
-            if let last = out.last?.last, last.direction == r.direction, lastKey?.matches(key) == true, last.date.timeIntervalSince(r.date) <= seconds { out[out.count - 1].append(r) }
+            if let last = out.last?.last, last.direction == r.direction, (last.video == true) == (r.video == true), lastKey?.matches(key) == true, last.date.timeIntervalSince(r.date) <= seconds { out[out.count - 1].append(r) }
             else { out.append([r]) }
             lastKey = key
         }

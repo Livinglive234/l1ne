@@ -128,7 +128,7 @@ fun KeypadScreen(open: (Dest) -> Unit, wide: Boolean = false) {
                     val name = app.contacts.nameOrNumber(r.peer)
                     Row(Modifier.fillMaxWidth().clickable { fill(r.peer) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Text(name, fontWeight = FontWeight.Medium, maxLines = 1); Text(r.peer, style = MaterialTheme.typography.bodySmall, color = L1neColors.Muted, maxLines = 1) }
-                        CallCircleButton(name) { callBack(app, r) }
+                        CallCircleButton(name, callsWithVideo(app, r)) { callBack(app, r) }
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = L1neColors.Border)
                 }

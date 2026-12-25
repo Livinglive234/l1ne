@@ -41,7 +41,7 @@ fun RecentsScreen(open: (Dest) -> Unit) {
     // `contacts` (collected above) is what makes the names refresh; the list is only rebuilt when something it depends on changes
     val shown = remember(records, contacts, search, missedOnly) { records.filter { (!missedOnly || it.direction == Direction.MISSED) && (search.isEmpty() || nameOf(it).contains(search, true) || it.peer.contains(search, true) || it.callerName.contains(search, true)) } }
 
-    val groups = remember(shown) { com.livenet.l1ne.core.groupCalls(shown, { it.peer }, { it.direction.ordinal }, { it.date }) }
+    val groups = remember(shown) { com.livenet.l1ne.core.groupCalls(shown, { it.peer }, { it.direction.ordinal * 2 + if (it.video) 1 else 0 }, { it.date }          /* voice and video are never grouped together */) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -81,11 +81,12 @@ fun RecentsScreen(open: (Dest) -> Unit) {
                         numberOf(r)?.let { Text(it, color = L1neColors.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(if (r.direction == Direction.OUTGOING) Icons.AutoMirrored.Filled.CallMade else Icons.AutoMirrored.Filled.CallReceived, if (r.direction == Direction.OUTGOING) "Outgoing" else "Incoming", Modifier.size(13.dp), tint = L1neColors.Muted)
+                            Spacer(Modifier.width(4.dp)); Icon(if (r.video) Icons.Filled.Videocam else Icons.Filled.Call, if (r.video) "Video call" else "Voice call", Modifier.size(14.dp), tint = L1neColors.Muted)
                             Spacer(Modifier.width(4.dp)); Text(whenText(r.date), color = L1neColors.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         }
                         Text(details(r, accounts), style = MaterialTheme.typography.bodySmall, color = if (missed) L1neColors.Danger.copy(alpha = 0.85f) else L1neColors.Muted)
                     }
-                    CallCircleButton(name) { callBack(app, r) }
+                    CallCircleButton(name, callsWithVideo(app, r)) { callBack(app, r) }
                 }
                 RowDivider()
                 }
@@ -99,7 +100,13 @@ fun RecentsScreen(open: (Dest) -> Unit) {
 
 fun callBack(app: com.livenet.l1ne.L1neApplication, r: CallRecord) {
     val acc = app.store.account(r.accountID)
-    app.engine.call(r.peer, acc)
+    app.engine.call(r.peer, acc, video = callsWithVideo(app, r))
+}
+
+/** A video call is called back with video, while the account it would use still allows that. */
+fun callsWithVideo(app: com.livenet.l1ne.L1neApplication, r: CallRecord): Boolean {
+    val a = app.store.account(r.accountID) ?: app.store.selected
+    return r.video && a != null && a.videoEnabled && a.media != com.livenet.l1ne.core.Media.ZRTP
 }
 
 /** "Today | 12:37 PM", "Yesterday | 9:10 PM", "11/13 | 10:41 AM" */
