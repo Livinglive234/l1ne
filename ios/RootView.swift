@@ -291,6 +291,7 @@ struct CallScreen: View {
     @State private var showTransfer = false
     @State private var showCalls = false
     @State private var showMore = false
+    @State private var hideVideoControls = false
     @State private var askGoClear: Int32?
 
     var body: some View {
@@ -301,6 +302,91 @@ struct CallScreen: View {
     // Laid out like the iOS call screen: name and time at the top, six round buttons, one big end button.
     // What iOS doesn't normally show (transfer, record, messages, the calls list) lives under "more".
     private func screen(_ c: SIPEngine.CallInfo) -> some View {
+        Group {
+            // the video layout has no room for what a waiting call, a transfer or a conference needs to ask, so those use the ordinary screen
+            if c.video && c.connected && engine.waitingCall == nil && engine.consults[c.id] == nil && !engine.conference.contains(c.id) { videoScreen(c) }
+            else { voiceScreen(c) }
+        }
+        .fullScreenCover(isPresented: $showKeypad) { DTMFScreen(call: c.id).environmentObject(engine).preferredColorScheme(.dark) }
+        .sheet(isPresented: $showTransfer) { TransferSheet(call: c).environmentObject(engine).environmentObject(store).environmentObject(ContactsStore.shared) }
+        .sheet(isPresented: $showCalls) { CallsListSheet().environmentObject(engine) }
+        .sheet(isPresented: $showMore) { moreSheet(c).dynamicTypeSize(...DynamicTypeSize.xxxLarge).sheetCard(.height(300)).preferredColorScheme(.dark) }
+    }
+
+    /// A video call: the pictures have the screen, with the name top left, your own camera top right and one row of small buttons at the bottom.
+    /// A tap on the picture hides and shows everything but the pictures.
+    private func videoScreen(_ c: SIPEngine.CallInfo) -> some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VideoWindow(call: c.id, preview: false).id("remote-\(c.id)").ignoresSafeArea()
+            Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { withAnimation { hideVideoControls.toggle() } }
+                .accessibilityLabel(hideVideoControls ? "Show call controls" : "Hide call controls").accessibilityAddTraits(.isButton)
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 10) {
+                    if !hideVideoControls {
+                        Button { router.callMinimized = true } label: { Image(systemName: "chevron.down").font(.title3.weight(.semibold)).frame(width: 36, height: 36).background(.black.opacity(0.45), in: Circle()) }
+                            .buttonStyle(.plain).accessibilityLabel("Minimise call")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.remote).font(.headline).lineLimit(1)
+                            if let since = c.since {
+                                TimelineView(.periodic(from: since, by: 1)) { ctx in
+                                    let s = Int(ctx.date.timeIntervalSince(since))
+                                    Text(String(format: "%d:%02d", s / 60, s % 60)).font(.subheadline).monospacedDigit()
+                                }
+                            }
+                            if let line = securityLine(c) { Label(line.text, systemImage: line.icon).font(.caption).foregroundStyle(line.color).lineLimit(2) }
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 6).background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }
+                    Spacer()
+                    if !engine.held.contains(c.id) {
+                        VideoWindow(call: c.id, preview: true).id("own-\(c.id)")
+                            .frame(width: 99, height: 132).clipShape(RoundedRectangle(cornerRadius: 12))
+                            .accessibilityLabel("Your camera")
+                    }
+                }
+                .padding(.horizontal, 14).padding(.top, 8)
+                Spacer()
+                if !hideVideoControls {
+                    HStack(spacing: 16) {
+                        videoButton("mic.slash.fill", "Mute", on: engine.muted.contains(c.id)) { engine.toggleMute(c.id) }
+                        videoAudioButton()
+                        videoButton(engine.held.contains(c.id) ? "play.fill" : "pause.fill", engine.held.contains(c.id) ? "Resume" : "Hold", on: engine.held.contains(c.id)) { engine.toggleHold(c.id) }
+                        videoButton("ellipsis", "More") { showMore = true }
+                        Button { engine.hangup(c.id) } label: { Image(systemName: "phone.down.fill").font(.system(size: 22)).frame(width: 56, height: 56).background(Theme.danger, in: Circle()).foregroundStyle(.white) }
+                            .buttonStyle(.plain).accessibilityLabel("End call")
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10).background(.black.opacity(0.45), in: Capsule()).padding(.bottom, 12)
+                }
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    private func videoIcon(_ icon: String, on: Bool) -> some View {
+        Image(systemName: icon).font(.system(size: 20)).frame(width: 48, height: 48)
+            .background(on ? Theme.brand : Color.white.opacity(0.18), in: Circle()).foregroundStyle(on ? Theme.onBrand : .white)
+    }
+    private func videoButton(_ icon: String, _ label: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { videoIcon(icon, on: on) }.buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : []).accessibilityShowsLargeContentViewer()
+    }
+    @ViewBuilder private func videoAudioButton() -> some View {
+        let r = engine.route
+        if r.bluetooth.isEmpty && r.kind != .bluetooth { videoButton("speaker.wave.3.fill", "Speaker", on: engine.speaker) { engine.toggleSpeaker() } }
+        else {
+            Menu {
+                Button { engine.selectPhone() } label: { Label("Phone" + (r.kind == .phone ? "  ✓" : ""), systemImage: "iphone") }
+                Button { engine.selectSpeaker() } label: { Label("Speaker" + (r.kind == .speaker ? "  ✓" : ""), systemImage: "speaker.wave.3.fill") }
+                ForEach(r.bluetooth, id: \.self) { n in
+                    Button { engine.selectBluetooth(n) } label: { Label(n + (r.kind == .bluetooth && r.output == n ? "  ✓" : ""), systemImage: "headphones") }
+                }
+            } label: { videoIcon(r.kind == .bluetooth ? "headphones" : "speaker.wave.3.fill", on: r.kind == .bluetooth || r.kind == .speaker) }
+            .accessibilityLabel("Audio")
+        }
+    }
+
+    private func voiceScreen(_ c: SIPEngine.CallInfo) -> some View {
         VStack(spacing: 0) {
             HStack {
                 Button { router.callMinimized = true } label: { Image(systemName: "chevron.down").font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 36, height: 36) }
@@ -377,31 +463,11 @@ struct CallScreen: View {
                 .padding(.bottom, 34)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            ZStack {
-                CallColors.bg(gray)
-                if c.video && c.connected {
-                    VideoWindow(call: c.id, preview: false).id("remote-\(c.id)")
-                    Color.black.opacity(0.25)          // keeps the name and buttons readable over a bright picture
-                }
-            }.ignoresSafeArea()
-        }
-        .overlay(alignment: .topTrailing) {
-            if c.video && c.connected && !engine.held.contains(c.id) {
-                VideoWindow(call: c.id, preview: true).id("own-\(c.id)")
-                    .frame(width: 90, height: 120).clipShape(RoundedRectangle(cornerRadius: 12))
-                    .padding(.trailing, 16).padding(.top, 52)
-                    .accessibilityLabel("Your camera")
-            }
-        }
-        .fullScreenCover(isPresented: $showKeypad) { DTMFScreen(call: c.id).environmentObject(engine).preferredColorScheme(.dark) }
-        .sheet(isPresented: $showTransfer) { TransferSheet(call: c).environmentObject(engine).environmentObject(store).environmentObject(ContactsStore.shared) }
-        .sheet(isPresented: $showCalls) { CallsListSheet().environmentObject(engine) }
+        .background(CallColors.bg(gray).ignoresSafeArea())
         .alert("Stop encrypting this call?", isPresented: Binding(get: { askGoClear != nil }, set: { if !$0 { askGoClear = nil } })) {
             Button("Continue without encryption", role: .destructive) { if let id = askGoClear { engine.goUnencrypted(id) }; askGoClear = nil }
             Button("Keep it encrypted", role: .cancel) { askGoClear = nil }
         } message: { Text("Everything said from now on can be heard by anyone on the network between you. Only do this if you have a reason.") }
-        .sheet(isPresented: $showMore) { moreSheet(c).dynamicTypeSize(...DynamicTypeSize.xxxLarge).sheetCard(.height(300)).preferredColorScheme(.dark) }
     }
 
     private func securityLine(_ c: SIPEngine.CallInfo) -> (text: String, icon: String, color: Color)? {

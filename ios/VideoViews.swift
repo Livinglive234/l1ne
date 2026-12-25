@@ -42,7 +42,7 @@ struct VideoWindow: UIViewRepresentable {
             if view.superview !== self { addSubview(view); picture = view; pjsua_vid_win_set_show(wid, 1) }
             let w = CGFloat(info.size.w), h = CGFloat(info.size.h)
             guard w > 0, h > 0 else { view.frame = bounds; return }
-            let scale = max(bounds.width / w, bounds.height / h)
+            let scale = min(bounds.width / w, bounds.height / h)          // the whole picture: nothing is cut off
             view.frame = CGRect(x: (bounds.width - w * scale) / 2, y: (bounds.height - h * scale) / 2, width: w * scale, height: h * scale)
         }
     }

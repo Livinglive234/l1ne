@@ -149,8 +149,33 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, 1.3f))) {
         Surface(Modifier.fillMaxSize(), color = CallBg) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                if (call.video && call.active) VideoLayer(call.id, held)
-                if (hinge != null) {
+                // the video layout has no room for what a waiting call, a transfer or a conference needs to ask, so those use the ordinary screen
+                val videoScreen = call.video && call.active && engine.waitingCall == null && consults[call.id] == null && !inConf
+                if (videoScreen) {
+                    var hidden by remember(call.id) { mutableStateOf(false) }
+                    VideoLayer(call.id, held)
+                    Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                        onClickLabel = if (hidden) "Show call controls" else "Hide call controls") { hidden = !hidden })
+                    if (!hidden) Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.fillMaxWidth().padding(end = 108.dp), verticalAlignment = Alignment.Top) {          // your own camera has the top right corner
+                            IconButton({ setMinimized(true) }) { Icon(Icons.Filled.KeyboardArrowDown, "Minimise call", tint = Color.White, modifier = Modifier.size(30.dp)) }
+                            Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                Text(name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(status, color = Color.White, fontSize = 14.sp)
+                                val secure = enc[call.id] == SipEngine.Security.SRTP || enc[call.id] == SipEngine.Security.DTLS
+                                if (enc[call.id] != null) Label(if (secure) Icons.Filled.Lock else Icons.Filled.LockOpen, if (secure) "Sound and picture encrypted (point to point)" else "Not encrypted", if (secure) CallBrand else CallDanger)
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            VideoBtn(Icons.Filled.MicOff, "mute", call.id in muted) { engine.toggleMute(call.id) }
+                            VideoBtn(if (routes.active == android.telecom.CallAudioState.ROUTE_BLUETOOTH) Icons.Filled.Bluetooth else Icons.AutoMirrored.Filled.VolumeUp, "speaker", speaker) { if (routes.bluetooth || routes.headset) routeMenu = true else engine.setSpeaker(!speaker) }
+                            VideoBtn(if (call.id in held) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (call.id in held) "resume" else "hold", call.id in held) { engine.toggleHold(call.id) }
+                            VideoBtn(Icons.Filled.MoreHoriz, "more", false) { more = true }
+                            VideoBtn(Icons.Filled.CallEnd, "Hang up", false, CallDanger) { engine.hangup(call.id) }
+                        }
+                    }
+                } else if (hinge != null) {
                     val d = androidx.compose.ui.platform.LocalDensity.current
                     val topDp = with(d) { hinge.top.toDp() }; val gapDp = with(d) { hinge.height.toDp() }
                     Column(Modifier.widthIn(max = 520.dp).fillMaxSize().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -199,6 +224,12 @@ fun CallScreen(call: CallInfo, engine: SipEngine, minimized: Boolean, setMinimiz
 internal fun capped(size: Float, max: Float = 1.3f): androidx.compose.ui.unit.TextUnit {
     val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     return (size * minOf(scale, max) / scale).sp
+}
+
+@Composable
+private fun VideoBtn(icon: ImageVector, label: String, on: Boolean, fill: Color? = null, onClick: () -> Unit) {
+    Box(Modifier.size(50.dp).clip(CircleShape).background(fill ?: if (on) CallBrand else Color.White.copy(alpha = 0.18f)).clickable(onClick = onClick).semantics { selected = on }, contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = if (on) Color(0xFF04120A) else Color.White, modifier = Modifier.size(24.dp)) }
 }
 
 private class Btn(val icon: ImageVector, val label: String, val on: Boolean, val enabled: Boolean, val onClick: () -> Unit)
