@@ -15,6 +15,7 @@ ext="$2"; new="$3"
 case "$ext" in ''|*[!0-9A-Za-z_.-]*) exit 0;; esac
 case "$new" in ''|*[!0-9]*) exit 0;; esac
 
+case "$1" in ''|*[!0-9A-Za-z_.-]*|*..*) exit 0;; esac          # the context goes into a file name
 mkdir -p "$STATE" 2>/dev/null
 last="$(cat "$STATE/$1.$ext" 2>/dev/null)"; printf '%s' "$new" > "$STATE/$1.$ext"
 [ "$new" -gt "${last:-0}" ] || exit 0
