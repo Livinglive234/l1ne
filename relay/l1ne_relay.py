@@ -184,8 +184,11 @@ def client_key(request, behind_proxy):
         if fwd: return fwd
     return request.remote or "-"
 
-def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_min=20, behind_proxy=False):
+def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_min=20, behind_proxy=False,
+             host_wake_per_min=30, total_wake_per_min=600, max_devices=100000, register_token=""):
     wake_limit, reg_limit = Limiter(wake_per_min), Limiter(register_per_min)
+    # anyone may register and then wake what they registered, so the relay also caps what it sends to one UnifiedPush server, and in all
+    host_limit, total_limit = Limiter(host_wake_per_min), Limiter(total_wake_per_min)
     routes = web.RouteTableDef()
 
     def alert_of(j):                         # an iPhone's ordinary push token (hex), optional
@@ -206,6 +209,7 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
     @routes.post("/v1/devices")
     async def register(request):
         if not reg_limit.ok(client_key(request, behind_proxy)): return web.json_response({"error": "slow down"}, status=429)
+        if register_token and not hmac.compare_digest(bearer(request).encode("utf-8", "replace"), register_token.encode()): return web.json_response({"error": "registration on this relay needs its token"}, status=401)
         try: j = await request.json()
         except Exception: return web.json_response({"error": "bad request"}, status=400)
         p = parse(j) if isinstance(j, dict) else None
@@ -218,6 +222,8 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
             if row:                                                            # the same phone again (a new token): it must prove it holds the secret
                 if not secret_ok(row, want_secret): return web.json_response({"error": "that push id is taken"}, status=409)
                 store.update(want_id, *p); store.set_alert(want_id, alert_of(j)); return web.json_response({"push_id": want_id}, status=200)
+        if store.count() >= max_devices: event("full"); return web.json_response({"error": "this relay is full"}, status=503)
+        if want_id is not None:
             store.add(*p, pid=want_id, secret=want_secret); store.set_alert(want_id, alert_of(j)); return web.json_response({"push_id": want_id}, status=201)
         pid, secret = store.add(*p); store.set_alert(pid, alert_of(j))
         return web.json_response({"push_id": pid, "secret": secret}, status=201)
@@ -251,6 +257,8 @@ def make_app(store, senders, allow_private=False, wake_per_min=12, register_per_
             kind = j.get("event", "call") if isinstance(j, dict) else "call"
             if kind not in EVENTS: return web.json_response({"error": "event must be one of " + ", ".join(EVENTS)}, status=400)
         call_id = str(uuid.uuid4()); _, _, platform, token, sandbox, alert_token = row
+        if platform == "unifiedpush" and not host_limit.ok((urlparse(token).hostname or "").rstrip(".")): return web.json_response({"error": "too many wake-ups"}, status=429)
+        if not total_limit.ok("all"): event("busy"); return web.json_response({"error": "too many wake-ups"}, status=429)
         try: await senders[platform].send(token, bool(sandbox), call_id, kind, alert_token)
         except Gone: store.remove(pid); event("token-gone"); return web.json_response({"error": "device is gone"}, status=410)
         except Failed: event("push-failed"); return web.json_response({"error": "the push service did not take it"}, status=502)
@@ -273,7 +281,9 @@ def senders_from_env():
 
 async def serve(host, port, db):
     store = Store(db)
-    app = make_app(store, senders_from_env(), allow_private=env("L1NE_ALLOW_PRIVATE_ENDPOINTS") == "1", behind_proxy=env("L1NE_BEHIND_PROXY") == "1")
+    app = make_app(store, senders_from_env(), allow_private=env("L1NE_ALLOW_PRIVATE_ENDPOINTS") == "1", behind_proxy=env("L1NE_BEHIND_PROXY") == "1",
+                   host_wake_per_min=int(env("L1NE_HOST_WAKES_PER_MIN") or 30), total_wake_per_min=int(env("L1NE_TOTAL_WAKES_PER_MIN") or 600),
+                   max_devices=int(env("L1NE_MAX_DEVICES") or 100000), register_token=env("L1NE_REGISTER_TOKEN"))
     runner = web.AppRunner(app, access_log=None); await runner.setup()           # no access log: no addresses, no paths
     await web.TCPSite(runner, host, port).start()
     print(f"l1ne relay on {host}:{port}; platforms: {', '.join(p for p, s in senders_from_env().items() if s.enabled())}", flush=True)

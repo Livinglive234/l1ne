@@ -132,6 +132,29 @@ async def main():
         spoof = [await reg({"X-Forwarded-For": f"10.9.9.{i}, 198.51.100.7"}) for i in range(5)]; CHECK(429 in spoof, "a client cannot dodge the limit by putting made-up addresses first in X-Forwarded-For")
         await r3.cleanup()
 
+        # --- limits against using the relay to flood someone, or to fill its disk
+        async def limited(n_reg=500, **kw):
+            st_ = R.Store(":memory:"); run_ = web.AppRunner(R.make_app(st_, senders, allow_private=True, register_per_min=n_reg, **kw), access_log=None); await run_.setup()
+            site_ = web.TCPSite(run_, "127.0.0.1", 0); await site_.start(); return run_, f"http://127.0.0.1:{site_._server.sockets[0].getsockname()[1]}"
+        async def post(url, body=None, token=None):
+            async with s.post(url, json=body, headers={"authorization": f"Bearer {token}"} if token else {}) as r: return r.status, await r.json()
+        up_f.status = 200
+        async def phone(b, endpoint): _, j_ = await post(b + "/v1/devices", {"platform": "unifiedpush", "token": endpoint}); return j_
+        async def wake(b, d_): return (await post(b + f"/v1/wake/{d_['push_id']}", token=d_["secret"]))[0]
+        r4, b4 = await limited(host_wake_per_min=2)
+        two = [await phone(b4, f"http://127.0.0.1:{up_f.port}/up/{i}") for i in (1, 2)]
+        codes = [await wake(b4, two[0]), await wake(b4, two[1]), await wake(b4, two[0])]
+        CHECK(codes == [202, 202, 429], "one UnifiedPush server is sent only so much, however many devices point at it (%s)" % codes); await r4.cleanup()
+        r5, b5 = await limited(total_wake_per_min=1)
+        one = await phone(b5, f"http://127.0.0.1:{up_f.port}/up/a"); codes = [await wake(b5, one), await wake(b5, one)]
+        CHECK(codes == [202, 429], "the relay caps its wake-ups in all (%s)" % codes); await r5.cleanup()
+        r6, b6 = await limited(max_devices=1)
+        codes = [(await post(b6 + "/v1/devices", {"platform": "fcm", "token": "t"}))[0] for _ in range(2)]
+        CHECK(codes == [201, 503], "a full relay takes no new devices (%s)" % codes); await r6.cleanup()
+        r7, b7 = await limited(register_token="s3cret")
+        codes = [(await post(b7 + "/v1/devices", {"platform": "fcm", "token": "t"}, token=t))[0] for t in (None, "wrong", "s3cret")]
+        CHECK(codes == [401, 401, 201], "with a registration token set, only those who have it register (%s)" % codes); await r7.cleanup()
+
         # --- chosen ids and secrets (derived from the PBX's push key)
         apns_f.status = 200; apns_f.reason = ""
         cid, csec = "a" * 40, "b" * 40

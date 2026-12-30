@@ -48,6 +48,8 @@ program is careful not to.
 | `POST /v1/wake/{push_id}` + the secret (+ optional JSON `{"event": "call"\|"message"\|"voicemail"\|"missed"}`) | Something happened. A call by default. Only the event word is forwarded: on iPhone a call is a VoIP push, anything else a generic alert to the phone's ordinary token (`alert_token`, which the app may add when it registers or updates; fixed words "New message", "New voicemail", "Missed call"). This is what the PBX webhook (or your own proxy) calls. Answers `202 {"call_id"}`; `400` for an unknown event; `410` when the push service says the device is gone (the record is deleted); `429` when a device is woken more than 12 times a minute. |
 | `GET /v1/health` | Which platforms this relay can push to. |
 
+Anyone can register and then wake what they registered, so the relay also limits how often it sends to any one UnifiedPush server (30 a minute) and in all (600 a minute), and stops taking new devices at 100 000 (503). `L1NE_REGISTER_TOKEN` closes registration to those who have the token; the L1ne apps do not send one. See `deploy/.env.example`.
+
 The wake-up that reaches the phone is `{"call_id": "<random uuid>", "event": "call"}`: no caller, no number, no text. The app shows the incoming call at once and matches the SIP INVITE that follows.
 A wrong id and a wrong secret get the same answer. Devices not used for 60 days are deleted. A UnifiedPush endpoint must be `https` and public (a relay that posts to any address a
 stranger registers would be a way into your network), unless you switch that check off for your own network.
