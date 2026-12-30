@@ -14,7 +14,8 @@ services:
     read_only: true                   # only /data (the volume) and /tmp can be written
     tmpfs: [/tmp]
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    # No security_opt no-new-privileges here: on an AppArmor host it can refuse the switch into the container's profile, and then nothing starts
+    # ("exec /usr/local/bin/python: operation not permitted"). What it would guard against, a setuid program, the image does not have (see the Dockerfile).
     logging:                            # only "event: <kind>" lines, but keep even those small: at most 3 x 1 MB
       driver: json-file
       options: { max-size: "1m", max-file: "3" }
