@@ -11,11 +11,15 @@ services:
       - relay-data:/data                # push ids, tokens and secret hashes. Not backed up on purpose: if it is lost, phones register again
       - ./secrets:/secrets:ro           # the APNs key and the Firebase service-account file
     expose: ["8080"]
+    read_only: true                   # only /data (the volume) and /tmp can be written
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     logging:                            # only "event: <kind>" lines, but keep even those small: at most 3 x 1 MB
       driver: json-file
       options: { max-size: "1m", max-file: "3" }
   caddy:
-    image: caddy:2
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7   # to update: docker buildx imagetools inspect caddy:2
     restart: unless-stopped
     depends_on: [relay]
     ports: ["80:80", "443:443"]

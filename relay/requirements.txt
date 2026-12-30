@@ -1,4 +1,5 @@
 # Exact versions (the ones the tests in tests/relay ran against): an update is a deliberate change here, not whatever is newest at build time.
+# The image installs requirements.lock (these and what they pull in, with hashes): make it again after changing this file.
 aiohttp==3.14.5
 httpx[http2]==0.29.0
 h2==4.4.1

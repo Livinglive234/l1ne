@@ -1,7 +1,8 @@
-FROM python:3.12-slim
+# pinned by digest: to update, take the new one from `docker buildx imagetools inspect python:3.12-slim`
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.lock .
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY l1ne_relay.py .
 # the database holds push ids, tokens and secret hashes only; keep it on a volume. The folder must belong to the user the relay runs as (a new volume copies the owner from here), or the
 # relay cannot create its database and stops at start.
