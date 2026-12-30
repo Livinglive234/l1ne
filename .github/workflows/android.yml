@@ -75,7 +75,10 @@ jobs:
         id: native
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: vendor/android
+          # vendor/pjproject's Android camera code (Java) is compiled into the app (see android/app/build.gradle.kts), so it is cached with the libraries.
+          path: |
+            vendor/android
+            vendor/pjproject/pjmedia/src/pjmedia-videodev/android
           key: android-native-${{ env.NDK_VERSION }}-${{ hashFiles('scripts/lib.sh', 'scripts/build-android-native.sh', 'scripts/pj-config-common.h', 'scripts/build-opus.sh', 'scripts/fetch-deps.sh', 'scripts/patches/**') }}
 
       - name: Build the native libraries (PJSIP + OpenSSL, 64-bit and 32-bit)
@@ -167,7 +170,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-native-libs
-          path: vendor/android
+          path: |
+            vendor/android
+            vendor/pjproject/pjmedia/src/pjmedia-videodev/android
           retention-days: 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -205,7 +210,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: android-native-libs
-          path: vendor/android
+          path: vendor
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
       - name: Debug APK
         working-directory: android
