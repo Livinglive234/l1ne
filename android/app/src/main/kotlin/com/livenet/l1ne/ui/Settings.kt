@@ -455,7 +455,7 @@ fun LinkDialog(initial: String?, autoScan: Boolean = false, onClose: () -> Unit)
         val url = com.livenet.l1ne.core.Provisioning.configUrl(raw) ?: run { error = "That isn't an https configuration link."; return }
         busy = true; error = null
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { com.livenet.l1ne.core.Provisioning.parse(java.net.URL(url.toString()).readBytes()) } }
+            runCatching { withContext(Dispatchers.IO) { com.livenet.l1ne.core.Provisioning.parse(com.livenet.l1ne.data.Fetch.bytes(url.toString())) } }
                 .onSuccess { r -> picked = r.accounts.map { it.account.id }.toSet(); importContacts = r.contactsUrl != null && !app.directories.directoryEnabled; result = r }
                 .onFailure { error = it.message ?: "Could not fetch the file." }
             busy = false
