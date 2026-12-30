@@ -405,6 +405,14 @@ class WireTest {
         assertTrue("X448 S512 B256" in algos || "X255 S256 B32" in algos, "the strongest when we start, the ordinary ones when the peer does: $algos")
         assertEquals("B256" in algos, ':' in code, "the code is two words exactly when B256 was chosen")
     }
+    // the other side chooses the order of the m= lines: audio that is not the first stream must still be encrypted
+    @Test fun zrtpProtectsTheAudioWhenAnotherStreamIsOfferedFirst() {
+        registered(account("7100", media = Media.ZRTP)); http("/invite?user=7100&reorder=1")
+        waitFor("incoming call") { engine.calls.value.singleOrNull()?.incoming == true }; main { engine.answer(engine.calls.value.single().id) }
+        waitFor("ZRTP secure on our side") { engine.zrtp.value.values.firstOrNull()?.state == 1 }
+        waitServer("zrtp-peer: srtp-rx")
+        assertTrue("zrtp-peer: media in the clear" !in serverLog(), "nothing left in the clear\n${serverLog()}")
+    }
     @Test fun zrtpAgreesKeysAndBothSidesShowTheSameCode() {
         val a = registered(account("7100", media = Media.ZRTP)); dial(a, "1001"); waitServer("INVITE 1001")
         assertTrue("a=zrtp-hash:1.10" in serverLog(), "the offer says we speak ZRTP")

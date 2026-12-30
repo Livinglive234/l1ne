@@ -202,6 +202,7 @@ final class SIPEngine: ObservableObject {
             Task { @MainActor in SIPEngine.shared.refresh(call: call, incoming: nil, info: ci) }
         }
         cfg.cb.on_call_media_state = { call in
+            l1ne_zrtp_check_media(call)
             Task { @MainActor in SIPEngine.shared.mediaChanged(call: call) }
         }
         cfg.cb.on_buddy_state = l1ne_presence_on_buddy_state
@@ -965,7 +966,8 @@ final class SIPEngine: ObservableObject {
     private func updateStats() {
         for c in calls where c.connected && live(c.id) {
             var si = pjsua_stream_info()
-            if pjsua_call_get_stream_info(c.id, 0, &si) == 0, si.type == PJMEDIA_TYPE_AUDIO {
+            let audio = l1ne_call_audio_index(c.id)
+            if audio >= 0, pjsua_call_get_stream_info(c.id, UInt32(audio), &si) == 0, si.type == PJMEDIA_TYPE_AUDIO {
                 let p = si.info.aud.proto.rawValue
                 let srtp = p & PJMEDIA_TP_PROFILE_SRTP.rawValue != 0
                 let dtls = p & PJMEDIA_TP_PROTO_DTLS.rawValue != 0
@@ -978,7 +980,7 @@ final class SIPEngine: ObservableObject {
                 encryption[c.id] = zrtpCleared ? .none : zrtpOn ? .zrtp : srtp ? (dtls ? .dtls : .srtp) : (account?.media == Account.Media.none || zrtpFailed ? CallSecurity.none : .unknown)
             }
             var st = pjsua_stream_stat()
-            if pjsua_call_get_stream_stat(c.id, 0, &st) == 0 {
+            if audio >= 0, pjsua_call_get_stream_stat(c.id, UInt32(audio), &st) == 0 {
                 let r = st.rtcp
                 let total = Double(r.rx.pkt) + Double(r.rx.loss)
                 let loss = total > 20 ? Double(r.rx.loss) * 100 / total : 0

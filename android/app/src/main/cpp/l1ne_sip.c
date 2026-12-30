@@ -75,6 +75,7 @@ static void on_call_state(pjsua_call_id call, pjsip_event *e) {
 static void on_media_state(pjsua_call_id call) {
     pjsua_call_info ci; if (pjsua_call_get_info(call, &ci) != 0) return;
     if (ci.media_status == PJSUA_CALL_MEDIA_ACTIVE && (ci.role != PJSIP_ROLE_UAC || ci.state != PJSIP_INV_STATE_EARLY || g_accept_early)  /* early media only exists on calls we placed: answering an incoming call starts media while it still reads EARLY */) { l1ne_media_up(call); }
+    l1ne_zrtp_check_media(call);
     l1ne_video_media_updated(call);
     send_call(call, "call");
 }
@@ -309,9 +310,10 @@ JNIEXPORT jboolean JNICALL Java_com_livenet_l1ne_sip_Native_nXfer(JNIEnv *env, j
 JNIEXPORT jstring JNICALL Java_com_livenet_l1ne_sip_Native_nStats(JNIEnv *env, jclass cls, jint call) {
     (void)cls; reg_thread(); if (!l1ne_call_live(call)) return (*env)->NewStringUTF(env, ""); pjsua_stream_stat st; pjsua_stream_info si; char out[256]; out[0] = 0;
     int srtp = 0, dtls = 0, zrtp = 0; l1ne_zrtp_info zi; if (l1ne_zrtp_call_info(call, &zi) && zi.state == 1) zrtp = 1;
-    if (pjsua_call_get_stream_info(call, 0, &si) == PJ_SUCCESS && si.type == PJMEDIA_TYPE_AUDIO) {
+    int ai = l1ne_call_audio_index(call);
+    if (ai >= 0 && pjsua_call_get_stream_info(call, (unsigned)ai, &si) == PJ_SUCCESS && si.type == PJMEDIA_TYPE_AUDIO) {
         srtp = (si.info.aud.proto & PJMEDIA_TP_PROFILE_SRTP) != 0; dtls = (si.info.aud.proto & PJMEDIA_TP_PROTO_DTLS) != 0; }
-    if (pjsua_call_get_stream_stat(call, 0, &st) == PJ_SUCCESS)
+    if (ai >= 0 && pjsua_call_get_stream_stat(call, (unsigned)ai, &st) == PJ_SUCCESS)
         snprintf(out, sizeof out, "%u|%u|%u|%u|%d|%d|%d", st.rtcp.rx.loss, st.rtcp.rx.pkt, (unsigned)(st.rtcp.rtt.last / 1000), (unsigned)(st.rtcp.rx.jitter.mean / 1000), srtp || zrtp, dtls, zrtp);
     return (*env)->NewStringUTF(env, out);
 }

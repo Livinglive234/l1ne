@@ -42,6 +42,12 @@ void l1ne_zrtp_call_resume_clear(int call_id);
 /* Put this in pjsua_config.cb.on_create_media_transport. */
 pjmedia_transport *l1ne_zrtp_on_create_media_transport(pjsua_call_id call_id, unsigned media_idx, pjmedia_transport *base_tp, unsigned flags);
 
+/* 1 when the audio stream with this media index goes through the ZRTP transport. */
+int l1ne_zrtp_has_transport(int call_id, unsigned media_idx);
+
+/* Call from on_call_media_state: a required-ZRTP call with an audio stream ZRTP does not protect is reported to the listener as failed, so the app ends it. */
+void l1ne_zrtp_check_media(int call_id);
+
 /* The state of a call's ZRTP; returns 0 when the call has none. */
 int l1ne_zrtp_call_info(int call_id, l1ne_zrtp_info *out);
 

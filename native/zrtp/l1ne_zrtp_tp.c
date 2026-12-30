@@ -13,6 +13,7 @@
 
 #define THIS_FILE "l1ne_zrtp"
 #define MAXQ 8
+#define SECURE_WITHIN_MS 15000        /* a required call that is not encrypted this long after its media started is given up */
 
 /* ---------- the cache of retained secrets (one small text file) ---------- */
 
@@ -100,7 +101,9 @@ struct zt {
     pjmedia_transport base; pjmedia_transport *slave; pj_bool_t del_base; pj_pool_t *pool;
     void *s_user; void *s_ref; void (*s_rtp_cb)(void *, void *, pj_ssize_t); void (*s_rtp_cb2)(pjmedia_tp_cb_param *); void (*s_rtcp_cb)(void *, void *, pj_ssize_t);
     pj_lock_t *lock; pj_timer_entry timer; pj_bool_t destroyed;
-    zrtp_t *z; int call_id, mandatory, started, ssrc_known; unsigned seq;
+    zrtp_t *z; int call_id, mandatory, started, ssrc_known; unsigned seq, media_idx;
+    int blocked;             /* a stream of a required-ZRTP call that ZRTP does not protect (anything but audio): nothing is sent or taken in on it */
+    pj_time_val deadline;    /* required only: when the watchdog gives up */
     /* what protects what: `lock` the engine and the flags; `tx_lock` the sending keys (tx, have_tx) and `rx_lock` the receiving keys (rx, have_rx), so the encoder thread and the network thread
      * do not wait for each other's crypto. Order: lock, then tx_lock or rx_lock; the crypto itself runs with only its own lock held. */
     pj_lock_t *tx_lock, *rx_lock;
@@ -111,7 +114,7 @@ struct zt {
 
 /* The live transports. A call can have more than one over its life (pjsua may create the media transport again), so they are found by call id,
  * newest first, rather than by a fixed slot per call. */
-#define MAXLIVE 16
+#define MAXLIVE 32
 static struct zt *g_live[MAXLIVE]; static unsigned g_seq;
 static struct zt *find_by_call(int call_id) {
     struct zt *best = NULL;
@@ -154,6 +157,12 @@ static void flush(struct zt *t) {
     outpkt local[MAXQ]; int n; l1ne_zrtp_info info; int notify, ms;
     pj_lock_acquire(t->lock);
     ms = t->destroyed ? -1 : zrtp_poll(t->z);                  /* sends what is due (queued below) and may change the state */
+    if (!t->destroyed && t->mandatory && t->started && t->info.state == 0) {     /* the watchdog: the engine alone can wait for ever (a Hello that is never acknowledged) */
+        pj_time_val left = t->deadline, nowt; pj_gettickcount(&nowt); PJ_TIME_VAL_SUB(left, nowt);
+        long left_ms = PJ_TIME_VAL_MSEC(left);
+        if (left_ms <= 0) { t->info.state = 2; t->info.failure = (int)ZRTP_FAIL_TIMEOUT; t->notify = 1; }
+        else if (ms < 0 || left_ms < ms) ms = (int)left_ms;
+    }
     n = t->qn; memcpy(local, t->q, (size_t)n * sizeof local[0]); t->qn = 0; info = t->info; info.can_go_clear = !t->mandatory && zrtp_can_go_clear(t->z); notify = t->notify; t->notify = 0;
     pj_lock_release(t->lock);
     for (int i = 0; i < n; i++) pjmedia_transport_send_rtp(t->slave, local[i].d, local[i].n);
@@ -175,7 +184,7 @@ static void schedule(struct zt *t, int ms) {
 static pj_status_t zt_get_info(pjmedia_transport *tp, pjmedia_transport_info *info) { return pjmedia_transport_get_info(((struct zt *)tp)->slave, info); }
 
 static void zt_rtp_cb2(pjmedia_tp_cb_param *param) {
-    struct zt *t = param->user_data; if (!t || t->destroyed) return;
+    struct zt *t = param->user_data; if (!t || t->destroyed || t->blocked) return;
     uint8_t *pkt = param->pkt; size_t n = param->size > 0 ? (size_t)param->size : 0;
     if (zrtp_is_zrtp(pkt, n)) {
         pj_lock_acquire(t->lock); zrtp_recv(t->z, pkt, n); pj_lock_release(t->lock); flush(t); return;
@@ -211,7 +220,10 @@ static pj_status_t zt_attach2(pjmedia_transport *tp, pjmedia_transport_attach_pa
     att->rtp_cb2 = &zt_rtp_cb2; att->rtp_cb = NULL; att->rtcp_cb = &zt_rtcp_cb; att->user_data = t;
     st = pjmedia_transport_attach2(t->slave, att);
     if (st != PJ_SUCCESS) { t->s_user = NULL; t->s_rtp_cb = NULL; t->s_rtp_cb2 = NULL; t->s_rtcp_cb = NULL; t->s_ref = NULL; return st; }
-    pj_lock_acquire(t->lock); int first = !t->started; t->started = 1; if (first) zrtp_start(t->z); pj_lock_release(t->lock);
+    if (t->blocked) return PJ_SUCCESS;
+    pj_lock_acquire(t->lock); int first = !t->started; t->started = 1;
+    if (first) { pj_time_val w = { SECURE_WITHIN_MS / 1000, SECURE_WITHIN_MS % 1000 }; pj_gettickcount(&t->deadline); PJ_TIME_VAL_ADD(t->deadline, w); zrtp_start(t->z); }
+    pj_lock_release(t->lock);
     if (first) flush(t);
     return PJ_SUCCESS;
 }
@@ -264,6 +276,7 @@ static pj_status_t zt_media_create(pjmedia_transport *tp, pj_pool_t *sdp_pool, u
 /* a=zrtp-hash:1.10 <SHA-256 of our Hello, in hex>: tells the other side we speak ZRTP and which Hello to expect (RFC 6189 section 8) */
 static pj_status_t zt_encode_sdp(pjmedia_transport *tp, pj_pool_t *sdp_pool, pjmedia_sdp_session *local, const pjmedia_sdp_session *rem, unsigned idx) {
     struct zt *t = (struct zt *)tp; uint8_t h[32]; char hx[65], val[80];
+    if (t->blocked) return pjmedia_transport_encode_sdp(t->slave, sdp_pool, local, rem, idx);
     pj_lock_acquire(t->lock); zrtp_hello_hash(t->z, h); pj_lock_release(t->lock);
     for (int i = 0; i < 32; i++) sprintf(hx + 2 * i, "%02x", h[i]);
     snprintf(val, sizeof val, "1.10 %s", hx);
@@ -311,14 +324,27 @@ static pjmedia_transport_op zt_op = {
     &zt_simulate_lost, &zt_destroy, &zt_attach2,
 };
 
+static int any_required(void) { for (int i = 0; i < PJSUA_MAX_ACC; i++) if (g_mode[i] == 2) return 1; return 0; }
+
+/* No transport at all: PJSIP gives up on the stream. What a required call gets when it cannot be protected. */
+static pjmedia_transport *refuse(pjmedia_transport *base, unsigned flags) { if (flags & PJSUA_MED_TP_CLOSE_MEMBER) pjmedia_transport_close(base); return NULL; }
+
+/* Which kind of stream is being set up: the index says nothing, the other side chooses the order of the m= lines. */
+static int is_audio(const pjsua_call_info *ci, unsigned media_idx) {
+    for (unsigned i = 0; i < ci->prov_media_cnt; i++) if (ci->prov_media[i].index == media_idx) return ci->prov_media[i].type == PJMEDIA_TYPE_AUDIO;
+    return 0;
+}
+
 pjmedia_transport *l1ne_zrtp_on_create_media_transport(pjsua_call_id call_id, unsigned media_idx, pjmedia_transport *base, unsigned flags) {
     pjsua_call_info ci;
-    if (media_idx != 0 || !base || !G.lock || pjsua_call_get_info(call_id, &ci) != PJ_SUCCESS) return base;
+    if (!base) return base;
+    if (!G.lock || pjsua_call_get_info(call_id, &ci) != PJ_SUCCESS) return any_required() ? refuse(base, flags) : base;
     int mode = ci.acc_id >= 0 && ci.acc_id < PJSUA_MAX_ACC ? g_mode[ci.acc_id] : 0;
-    if (mode == 0) return base;
+    int audio = is_audio(&ci, media_idx);
+    if (mode == 0 || (mode == 1 && !audio)) return base;
     pj_pool_t *pool = pjmedia_endpt_create_pool(pjsua_get_pjmedia_endpt(), "l1ne_zrtp%p", 1024, 1024);
     struct zt *t = PJ_POOL_ZALLOC_T(pool, struct zt);
-    t->pool = pool; t->slave = base; t->del_base = (flags & PJSUA_MED_TP_CLOSE_MEMBER) != 0; t->call_id = call_id; t->mandatory = mode == 2;
+    t->pool = pool; t->slave = base; t->del_base = (flags & PJSUA_MED_TP_CLOSE_MEMBER) != 0; t->call_id = call_id; t->mandatory = mode == 2; t->media_idx = media_idx; t->blocked = !audio;
     pj_ansi_strxcpy(t->base.name, pool->obj_name, sizeof t->base.name);
     t->base.type = (pjmedia_transport_type)(PJMEDIA_TRANSPORT_TYPE_USER + 2); t->base.op = &zt_op;
     pj_lock_create_recursive_mutex(pool, "zrtp", &t->lock); pj_lock_create_recursive_mutex(pool, "zrtp-tx", &t->tx_lock); pj_lock_create_recursive_mutex(pool, "zrtp-rx", &t->rx_lock);
@@ -331,13 +357,32 @@ pjmedia_transport *l1ne_zrtp_on_create_media_transport(pjsua_call_id call_id, un
     if (o & 8) zo |= ZRTP_PREFER_WORDS;                                         /* the code as two words */
     if ((o & 2) && !t->mandatory) zo |= ZRTP_ALLOW_CLEAR;                        /* a required-ZRTP call never accepts going unencrypted */
     t->z = zrtp_new_ex(&cb, G.zid, (uint32_t)rnd[0] << 24 | rnd[1] << 16 | rnd[2] << 8 | rnd[3], zo);
-    if (!t->z) { pj_pool_release(pool); return base; }
+    if (!t->z) { pj_pool_release(pool); return mode == 2 ? refuse(base, flags) : base; }
     if (base->grp_lock) { t->base.grp_lock = base->grp_lock; pj_grp_lock_add_ref(base->grp_lock); pj_grp_lock_add_handler(base->grp_lock, pool, t, &zt_on_destroy); }
     pj_mutex_lock(G.lock); t->seq = ++g_seq;
-    for (int i = 0; i < MAXLIVE; i++) if (!g_live[i]) { g_live[i] = t; break; }
+    if (audio) for (int i = 0; i < MAXLIVE; i++) if (!g_live[i]) { g_live[i] = t; break; }     /* only what protects a stream is looked up */
     pj_mutex_unlock(G.lock);
     PJ_LOG(4, (THIS_FILE, "call %d: ZRTP %s", call_id, t->mandatory ? "required" : "when the other side has it"));
     return &t->base;
+}
+
+int l1ne_zrtp_has_transport(int call_id, unsigned media_idx) {
+    if (!G.lock) return 0;
+    int found = 0; pj_mutex_lock(G.lock);
+    for (int i = 0; i < MAXLIVE && !found; i++) found = g_live[i] && g_live[i]->call_id == call_id && g_live[i]->media_idx == media_idx;
+    pj_mutex_unlock(G.lock); return found;
+}
+
+void l1ne_zrtp_check_media(int call_id) {
+    pjsua_call_info ci;
+    if (pjsua_call_get_info(call_id, &ci) != PJ_SUCCESS || ci.acc_id < 0 || ci.acc_id >= PJSUA_MAX_ACC || g_mode[ci.acc_id] != 2 || !G.listener) return;
+    for (unsigned i = 0; i < ci.media_cnt; i++) {
+        if (ci.media[i].type != PJMEDIA_TYPE_AUDIO || ci.media[i].status == PJSUA_CALL_MEDIA_NONE || ci.media[i].status == PJSUA_CALL_MEDIA_ERROR) continue;
+        if (l1ne_zrtp_has_transport(call_id, ci.media[i].index)) continue;
+        l1ne_zrtp_info info; memset(&info, 0, sizeof info); info.state = 2; info.failure = (int)ZRTP_FAIL_PROTOCOL;
+        PJ_LOG(1, (THIS_FILE, "call %d: audio stream %u of a required-ZRTP call is not protected", call_id, ci.media[i].index));
+        G.listener(G.user, call_id, &info); return;
+    }
 }
 
 int l1ne_zrtp_call_info(int call_id, l1ne_zrtp_info *out) {

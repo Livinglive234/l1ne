@@ -23,6 +23,7 @@ A tiny HTTP control port lets a test see and steer it:
   GET /presence?user=1001&state=busy      set an extension's status (available, busy, ringing, away, offline) and tell everyone watching it
   /relay/v1/...                  a push relay as relay/l1ne_relay.py answers (register, update, delete, wake; every call is logged as "RELAY ..."); GET /relay-forget makes it lose every record
   GET /dns?ip=10.0.2.2           the address the DNS server answers for pbx.mock-srv.test and mock-a.test
+  GET /invite?reorder=1            ring the phone with m=application ahead of the audio
   GET /peer-goclear              make the ZRTP peer (port 40000) ask to switch its call to unencrypted (GoClear)
   GET /invite?user=7100          (add &video=1 to offer video) ring the registered phone (an incoming call); add &autoanswer=1 for an intercom call that asks to be answered by itself
   GET /text?user=7100&text=hi    send the registered phone a text message
@@ -332,17 +333,19 @@ async def http(reader, writer):
     elif u.path == "/addvideo":
         if ADD_VIDEO: await ADD_VIDEO[0]()
         out = "asked" if ADD_VIDEO else "no call"
-    elif u.path == "/invite": out = await invite(q.get("user", "7100"), q.get("autoanswer") == "1", q.get("video") == "1")
+    elif u.path == "/invite": out = await invite(q.get("user", "7100"), q.get("autoanswer") == "1", q.get("video") == "1", q.get("reorder") == "1")
     elif u.path == "/text": out = await text(q.get("user", "7100"), q.get("text", "hello"))
     writer.write(f"HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {len(out.encode())}\r\n\r\n{out}".encode()); await writer.drain(); writer.close()
 
 ADD_VIDEO = []          # asks the last call the phone placed for video
-async def invite(user, auto=False, video=False):
+async def invite(user, auto=False, video=False, reorder=False):
     if user not in registered: return "not registered"
     target, send, me = registered[user]; cid = uuid.uuid4().hex; frm = f"<sip:7777@mockpbx>;tag={uuid.uuid4().hex[:8]}"
     host = re.search(r"@([^:;>]+)", target).group(1)
     sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=mock\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio 40002 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n"
     if video: sdp += f"m=video {VIDEO_PORT} RTP/AVP 97\r\na=rtpmap:97 H264/90000\r\na=fmtp:97 profile-level-id=42e01e;packetization-mode=1\r\na=sendrecv\r\n"
+    if reorder:          # another m= line before the audio, so the audio is stream 1; its media goes to the ZRTP peer
+        sdp = sdp.replace("127.0.0.1", me).replace("m=audio 40002 RTP/AVP 0\r\n", "m=application 9 UDP/BFCP *\r\nm=audio 40000 RTP/AVP 0\r\n")
     dialogs[cid] = {"ours": True, "target": target, "from": frm}
     await send(f"INVITE {target} SIP/2.0\r\nVia: SIP/2.0/TCP {me}:{args.sip_port};branch=z9hG4bK-{uuid.uuid4().hex[:10]}\r\nMax-Forwards: 70\r\nFrom: \"Mock Caller\" {frm}\r\n"
                f"To: <sip:{user}@mockpbx>\r\nCall-ID: {cid}\r\nCSeq: 1 INVITE\r\nContact: <sip:7777@{me}:{args.sip_port};transport=tcp>\r\n" + ("Alert-Info: <http://mock/intercom>;info=alert-autoanswer\r\nCall-Info: <sip:mock>;answer-after=0\r\n" if auto else "") + f"Content-Type: application/sdp\r\nContent-Length: {len(sdp)}\r\n\r\n{sdp}")

@@ -382,6 +382,14 @@ final class WireTests: XCTestCase {
         let again = try registered(account("7101")); dial(again, "1001"); try waitServer("INVITE 1001")        // and the engine still works
     }
     // ZRTP, against tests/zrtp/zrtp_peer.c (started by the mock PBX on its media port): the keys are agreed on the media path, both sides show the same code, and SRTP flows
+    // the other side chooses the order of the m= lines: audio that is not the first stream must still be encrypted
+    func testZrtpProtectsTheAudioWhenAnotherStreamIsOfferedFirst() throws {
+        try registered(account("7100", media: .zrtp)); _ = http("/invite?user=7100&reorder=1")
+        try waitFor("incoming call") { engine.calls.first?.incoming == true }; engine.answer(engine.calls[0].id)
+        try waitFor("ZRTP secure on our side") { engine.calls.first.flatMap { engine.zrtp[$0.id]?.state } == 1 }
+        try waitServer("zrtp-peer: srtp-rx")
+        XCTAssertFalse(serverLog().contains("zrtp-peer: media in the clear"), "nothing left in the clear\n\(serverLog())")
+    }
     func testZrtpAgreesKeysAndMediaFlows() throws {
         let a = try registered(account("7100", media: .zrtp)); dial(a, "1001"); try waitServer("INVITE 1001")
         XCTAssertTrue(serverLog().contains("a=zrtp-hash:1.10"), "the offer says we speak ZRTP")
