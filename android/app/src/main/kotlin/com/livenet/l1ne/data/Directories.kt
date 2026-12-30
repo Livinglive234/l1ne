@@ -59,7 +59,7 @@ class DirectorySync(private val dirs: DirectoryStore, private val contacts: Cont
 
     suspend fun fetch(s: DirectorySource, password: String): VCard.Result = withContext(Dispatchers.IO) {
         when (s.kind) {
-            DirKind.VCARD_LINK -> { require(s.url.trim().startsWith("https://", true)) { "That isn't an https link." }; VCard.parse(String(URL(s.url.trim()).readBytes())) }
+            DirKind.VCARD_LINK -> { require(s.url.trim().startsWith("https://", true)) { "That isn't an https link." }; VCard.parse(String(Fetch.addressBook(s.url.trim()))) }
             DirKind.CARDDAV -> CardDav.fetch(s.url.trim(), s.username, password)
             DirKind.LDAP -> ldap(s, password)
         }

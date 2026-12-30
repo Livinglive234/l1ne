@@ -36,7 +36,6 @@ import com.livenet.l1ne.core.VCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URL
 
 @Composable
 fun ContactsScreen(open: (Dest) -> Unit) {
@@ -163,7 +162,7 @@ private fun LinkImportDialog(onClose: () -> Unit, report: (String) -> Unit) {
             val u = text.trim(); if (!u.startsWith("https://", true)) { error = "That isn't an https link."; return@TextButton }
             busy = true; error = null
             scope.launch {
-                runCatching { withContext(Dispatchers.IO) { VCard.parse(String(URL(u).readBytes())) } }
+                runCatching { withContext(Dispatchers.IO) { VCard.parse(String(com.livenet.l1ne.data.Fetch.addressBook(u))) } }
                     .onSuccess { r -> val s = app.contacts.merge(r, app.store.selected?.id, "link"); report("Added ${s.added}, updated ${s.updated}" + (if (s.skipped > 0) ", skipped ${s.skipped} without a SIP address" else "")); onClose() }
                     .onFailure { error = it.message ?: "Could not fetch the link." }
                 busy = false
